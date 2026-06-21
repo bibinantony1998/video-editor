@@ -1,3 +1,4 @@
+import './style.css';
 import { processVideoCrop, processVideoTrim } from './videoProcessor.js';
 
 document.addEventListener('DOMContentLoaded', () => {
