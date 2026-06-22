@@ -293,7 +293,6 @@ document.addEventListener('DOMContentLoaded', () => {
       let newHeight = dockStartHeight + dy;
       newHeight = Math.max(100, Math.min(newHeight, window.innerHeight * 0.6));
       timelineDock.style.height = `${newHeight}px`;
-      stageContainer.style.paddingBottom = `${newHeight + 20}px`;
       return;
     }
 
