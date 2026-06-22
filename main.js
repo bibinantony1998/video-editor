@@ -217,6 +217,36 @@ document.addEventListener('DOMContentLoaded', () => {
   let isDrawingNewCrop = false;
   let newCropStartX = 0;
   let newCropStartY = 0;
+  let initialCropBox = null;
+
+  // Touch support mapping
+  function handleTouch(e, mouseType) {
+    if (e.touches && e.touches.length > 1) return; // Ignore multi-touch
+    e.preventDefault(); // Prevent scrolling while interacting
+    const touch = e.changedTouches[0];
+    const mouseEvent = new MouseEvent(mouseType, {
+      clientX: touch.clientX,
+      clientY: touch.clientY,
+      bubbles: true
+    });
+    if (mouseType === 'mousedown') {
+      cropCanvas.dispatchEvent(mouseEvent);
+    } else {
+      window.dispatchEvent(mouseEvent);
+    }
+  }
+
+  cropCanvas.addEventListener('touchstart', (e) => handleTouch(e, 'mousedown'), { passive: false });
+  window.addEventListener('touchmove', (e) => {
+    if (isDraggingCrop || isResizingCrop || isDrawingNewCrop || isResizingDock) {
+      handleTouch(e, 'mousemove');
+    }
+  }, { passive: false });
+  window.addEventListener('touchend', (e) => {
+    if (isDraggingCrop || isResizingCrop || isDrawingNewCrop || isResizingDock) {
+      handleTouch(e, 'mouseup');
+    }
+  });
 
   // Helper to find handle or area
   function getHoverRegion(mouseX, mouseY) {
@@ -285,6 +315,7 @@ document.addEventListener('DOMContentLoaded', () => {
     
     dragStartX = mouseX;
     dragStartY = mouseY;
+    initialCropBox = { ...cropBox };
   });
 
   window.addEventListener('mousemove', (e) => {
@@ -306,51 +337,63 @@ document.addEventListener('DOMContentLoaded', () => {
     const dy = mouseY - dragStartY;
     
     if (isDrawingNewCrop) {
-      cropBox.w = Math.abs(mouseX - newCropStartX);
-      cropBox.h = Math.abs(mouseY - newCropStartY);
+      cropBox.w = Math.max(20, Math.abs(mouseX - newCropStartX));
+      cropBox.h = Math.max(20, Math.abs(mouseY - newCropStartY));
       cropBox.x = Math.min(mouseX, newCropStartX);
       cropBox.y = Math.min(mouseY, newCropStartY);
     } else if (isDraggingCrop) {
-      cropBox.x += dx;
-      cropBox.y += dy;
+      cropBox.x = initialCropBox.x + dx;
+      cropBox.y = initialCropBox.y + dy;
+      
+      // Clamp drag to canvas boundaries
+      cropBox.x = Math.max(0, Math.min(cropBox.x, cropCanvas.width - cropBox.w));
+      cropBox.y = Math.max(0, Math.min(cropBox.y, cropCanvas.height - cropBox.h));
     } else if (isResizingCrop) {
-      if (resizeHandle === 'br') {
-        cropBox.w += dx;
-        cropBox.h += dy;
-      } else if (resizeHandle === 'tl') {
-        cropBox.x += dx;
-        cropBox.y += dy;
-        cropBox.w -= dx;
-        cropBox.h -= dy;
-      } else if (resizeHandle === 'tr') {
-        cropBox.y += dy;
-        cropBox.w += dx;
-        cropBox.h -= dy;
-      } else if (resizeHandle === 'bl') {
-        cropBox.x += dx;
-        cropBox.w -= dx;
-        cropBox.h += dy;
-      } else if (resizeHandle === 'r') {
-        cropBox.w += dx;
-      } else if (resizeHandle === 'l') {
-        cropBox.x += dx;
-        cropBox.w -= dx;
-      } else if (resizeHandle === 'b') {
-        cropBox.h += dy;
-      } else if (resizeHandle === 't') {
-        cropBox.y += dy;
-        cropBox.h -= dy;
+      if (resizeHandle.includes('l')) {
+         let newW = initialCropBox.w - dx;
+         let newX = initialCropBox.x + dx;
+         if (newX < 0) {
+            newX = 0;
+            newW = initialCropBox.w + initialCropBox.x;
+         }
+         if (newW >= 20) {
+            cropBox.x = newX;
+            cropBox.w = newW;
+         } else {
+            cropBox.x = initialCropBox.x + initialCropBox.w - 20;
+            cropBox.w = 20;
+         }
+      }
+      if (resizeHandle.includes('r')) {
+         let newW = initialCropBox.w + dx;
+         if (initialCropBox.x + newW > cropCanvas.width) {
+            newW = cropCanvas.width - initialCropBox.x;
+         }
+         cropBox.w = Math.max(20, newW);
+      }
+      if (resizeHandle.includes('t')) {
+         let newY = initialCropBox.y + dy;
+         let newH = initialCropBox.h - dy;
+         if (newY < 0) {
+            newY = 0;
+            newH = initialCropBox.h + initialCropBox.y;
+         }
+         if (newH >= 20) {
+            cropBox.y = newY;
+            cropBox.h = newH;
+         } else {
+            cropBox.y = initialCropBox.y + initialCropBox.h - 20;
+            cropBox.h = 20;
+         }
+      }
+      if (resizeHandle.includes('b')) {
+         let newH = initialCropBox.h + dy;
+         if (initialCropBox.y + newH > cropCanvas.height) {
+            newH = cropCanvas.height - initialCropBox.y;
+         }
+         cropBox.h = Math.max(20, newH);
       }
     }
-    
-    // Bounds check roughly
-    if (!isDrawingNewCrop) {
-      cropBox.w = Math.max(20, cropBox.w);
-      cropBox.h = Math.max(20, cropBox.h);
-    }
-    
-    dragStartX = mouseX;
-    dragStartY = mouseY;
     
     drawCropBox();
   });
