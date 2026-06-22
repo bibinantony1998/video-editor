@@ -630,14 +630,53 @@ document.addEventListener('DOMContentLoaded', () => {
     processingOverlay.classList.add('hidden');
   }
 
+  let currentResultBlob = null;
   function showResult(blob) {
     workspace.classList.add('hidden');
     resultWorkspace.classList.remove('hidden');
     
+    currentResultBlob = blob;
     const url = URL.createObjectURL(blob);
     resultVideo.src = url;
-    downloadBtn.href = url;
   }
+
+  downloadBtn.addEventListener('click', async () => {
+    if (!currentResultBlob) return;
+    
+    try {
+      if (window.showSaveFilePicker) {
+        const opts = {
+          suggestedName: 'edited-video.mp4',
+          types: [{
+            description: 'MP4 Video',
+            accept: { 'video/mp4': ['.mp4'] },
+          }],
+        };
+        const handle = await window.showSaveFilePicker(opts);
+        const writable = await handle.createWritable();
+        await writable.write(currentResultBlob);
+        await writable.close();
+      } else {
+        // Fallback for browsers that don't support showSaveFilePicker
+        const url = URL.createObjectURL(currentResultBlob);
+        const a = document.createElement('a');
+        a.style.display = 'none';
+        a.href = url;
+        a.download = 'edited-video.mp4';
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => {
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+        }, 100);
+      }
+    } catch (err) {
+      if (err.name !== 'AbortError') {
+        console.error('Error saving file:', err);
+        alert('Failed to save file.');
+      }
+    }
+  });
 
   editAgainBtn.addEventListener('click', () => {
     resultWorkspace.classList.add('hidden');
