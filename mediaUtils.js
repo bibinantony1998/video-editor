@@ -153,6 +153,112 @@ export function getTimelineLayout(clips, transition = 'none', transitionDuration
 }
 
 /**
+ * Computes gap-aware timeline layout for Studio mode using each clip's timelineStart.
+ */
+export function getStudioTimelineLayout(clips) {
+  const sorted = [...clips].sort((a, b) => (a.timelineStart || 0) - (b.timelineStart || 0));
+  const items = [];
+  let maxEnd = 0;
+
+  for (let i = 0; i < sorted.length; i++) {
+    const clip = sorted[i];
+    const dur = getClipEffectiveDuration(clip);
+    const start = Math.max(0, Number(clip.timelineStart) || 0);
+    const end = start + dur;
+    maxEnd = Math.max(maxEnd, end);
+    items.push({
+      clip,
+      index: i,
+      duration: dur,
+      start,
+      end,
+      overlapAfter: 0,
+    });
+  }
+
+  return { items, totalDuration: maxEnd };
+}
+
+/**
+ * Decodes an audio file and computes normalized waveform peaks for timeline rendering.
+ */
+export async function extractAudioWaveform(file, bars = 120) {
+  const fallback = Array.from({ length: bars }, (_, i) => 0.22 + 0.45 * Math.abs(Math.sin(i * 0.42)));
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return fallback;
+
+  let ctx;
+  try {
+    ctx = new AudioCtx();
+    const buf = await file.arrayBuffer();
+    const audioBuf = await ctx.decodeAudioData(buf);
+    const ch = audioBuf.getChannelData(0);
+    const step = Math.max(1, Math.floor(ch.length / bars));
+    const peaks = [];
+    for (let i = 0; i < bars; i++) {
+      const start = i * step;
+      const end = Math.min(ch.length, start + step);
+      let max = 0;
+      const stride = Math.max(1, Math.floor((end - start) / 48));
+      for (let j = start; j < end; j += stride) {
+        const v = Math.abs(ch[j]);
+        if (v > max) max = v;
+      }
+      peaks.push(Math.min(1, max));
+    }
+    return peaks;
+  } catch {
+    return fallback;
+  } finally {
+    if (ctx && typeof ctx.close === 'function') {
+      try { await ctx.close(); } catch {}
+    }
+  }
+}
+
+/**
+ * Captures a single video frame at `timeSec` as a PNG File (used for Freeze Frame).
+ */
+export async function captureVideoFrameAt(file, timeSec = 0, name = 'freeze-frame.png') {
+  const url = URL.createObjectURL(file);
+  try {
+    return await new Promise((resolve, reject) => {
+      const video = document.createElement('video');
+      video.preload = 'auto';
+      video.muted = true;
+      video.playsInline = true;
+      video.src = url;
+      video.onerror = () => reject(new Error('Could not decode video frame.'));
+      video.onloadeddata = () => {
+        const target = Math.max(0, Math.min(timeSec, video.duration || timeSec));
+        const render = () => {
+          const canvas = document.createElement('canvas');
+          canvas.width = video.videoWidth || 1280;
+          canvas.height = video.videoHeight || 720;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+          canvas.toBlob((blob) => {
+            if (!blob) reject(new Error('Frame capture failed.'));
+            else resolve(new File([blob], name, { type: 'image/png' }));
+          }, 'image/png');
+        };
+        if (Math.abs(video.currentTime - target) < 0.05) {
+          render();
+        } else {
+          video.onseeked = render;
+          video.currentTime = target;
+        }
+      };
+    });
+  } finally {
+    // Allow brief delay before revoking while loading if needed; handled safely after resolve
+    setTimeout(() => {
+      try { URL.revokeObjectURL(url); } catch {}
+    }, 500);
+  }
+}
+
+/**
  * Generates a thumbnail + metadata for a video File.
  */
 export async function inspectVideoFile(file) {
@@ -539,6 +645,24 @@ export async function renderTextOverlayPng(overlay, width, height) {
   ctx.restore();
 
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
-  const buf = await blob.arrayBuffer();
-  return { bytes: new Uint8Array(buf), width: outW, height: outH };
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+/**
+ * Returns true if an audio track is muted directly or belongs to a muted audio lane.
+ */
+export function isAudioTrackMuted(project, track) {
+  if (!track || track.enabled === false) return true;
+  if (track.laneId != null && project?.audioLanes?.length) {
+    const lane = project.audioLanes.find((l) => l.id === track.laneId);
+    if (lane?.muted) return true;
+  }
+  return false;
+}
+
+/**
+ * Filters project audio tracks to only unmuted tracks across unmuted lanes.
+ */
+export function getActiveAudioTracks(project) {
+  return (project?.audioTracks || []).filter((t) => !isAudioTrackMuted(project, t));
 }

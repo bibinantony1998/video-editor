@@ -3,6 +3,7 @@ import { fetchFile, toBlobURL } from '@ffmpeg/util';
 import corePath from '@ffmpeg/core?url';
 import wasmPath from '@ffmpeg/core/wasm?url';
 import {
+  getActiveAudioTracks,
   getExtension,
   getVideoKeepSegments,
   makeEven,
@@ -372,8 +373,11 @@ export async function exportProject(project, onProgress, onStatus) {
     onStatus?.('Preparing media files...');
     onProgress?.(0);
 
-    const clips = project.clips;
-    const enabledAudioTracks = (project.audioTracks || []).filter((t) => t.enabled !== false);
+    const rawClips = project.useTimelinePositions
+      ? [...project.clips].sort((a, b) => (a.timelineStart || 0) - (b.timelineStart || 0))
+      : project.clips;
+    const clips = rawClips;
+    const enabledAudioTracks = getActiveAudioTracks(project);
     const muteOriginal = Boolean(project.audio?.muteOriginalAudio);
     const origMasterVol = muteOriginal ? 0 : Math.max(0, Number(project.audio?.originalVolume ?? 1));
 
@@ -427,8 +431,22 @@ export async function exportProject(project, onProgress, onStatus) {
       singleSegs[0].start <= 0.05 &&
       Math.abs(singleSegs[0].end - single.duration) <= 0.08;
 
+    const hasAnyGap = Boolean(
+      project.useTimelinePositions &&
+        (() => {
+          let cur = 0;
+          for (const c of clips) {
+            const st = Math.max(cur, Number(c.timelineStart) || 0);
+            if (st - cur > 0.03) return true;
+            cur = st + getVideoKeepSegments(c).reduce((a, b) => a + (b.end - b.start), 0) / (c.speed || 1);
+          }
+          return false;
+        })()
+    );
+
     const canTryStreamCopy =
       Boolean(single) &&
+      !hasAnyGap &&
       singleFullSpan &&
       ['mp4', 'mov', 'm4v'].includes(safeExt(single.file, '')) &&
       singleProbe?.videoCodec === 'h264' &&
@@ -536,6 +554,7 @@ export async function exportProject(project, onProgress, onStatus) {
     });
 
     const needsNormalize =
+      hasAnyGap ||
       clips.length > 1 ||
       clips[0].type === 'image' ||
       (project.settings?.resolution || 'auto') !== 'auto' ||
@@ -698,12 +717,42 @@ export async function exportProject(project, onProgress, onStatus) {
       }
     }
 
-    // Merge all clips
+    // Merge all clips (supporting empty space gaps when useTimelinePositions is true)
     const transition = project.settings?.transition || 'none';
     const reqTransDur = Math.max(0.2, Number(project.settings?.transitionDuration) || 0.5);
     let totalVideoDur = 0;
 
-    if (clips.length === 1) {
+    if (hasAnyGap) {
+      let cursor = 0;
+      const seq = [];
+      for (let i = 0; i < clips.length; i++) {
+        const start = Math.max(cursor, Number(clips[i].timelineStart) || 0);
+        const gapDur = start - cursor;
+        if (gapDur > 0.03) {
+          const gV = `vgap_${i}`;
+          const gA = `agap_${i}`;
+          filterParts.push(
+            `color=c=black:s=${targetW}x${targetH}:r=30:d=${gapDur.toFixed(4)},setsar=1,format=yuv420p,settb=AVTB[${gV}]`
+          );
+          if (needsAudioInConcat) {
+            filterParts.push(
+              `anullsrc=channel_layout=stereo:sample_rate=44100,atrim=0:${gapDur.toFixed(4)},asetpts=PTS-STARTPTS,aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo[${gA}]`
+            );
+          }
+          seq.push({ v: `[${gV}]`, a: needsAudioInConcat ? `[${gA}]` : '', dur: gapDur });
+          cursor += gapDur;
+        }
+        seq.push({ v: `[cv${i}]`, a: needsAudioInConcat ? `[ca${i}]` : '', dur: clipOutDurs[i] });
+        cursor += clipOutDurs[i];
+      }
+      totalVideoDur = cursor;
+      const concatInputs = seq.map((s) => `${s.v}${s.a}`).join('');
+      if (needsAudioInConcat) {
+        filterParts.push(`${concatInputs}concat=n=${seq.length}:v=1:a=1[vmerged][amerged]`);
+      } else {
+        filterParts.push(`${concatInputs}concat=n=${seq.length}:v=1:a=0[vmerged]`);
+      }
+    } else if (clips.length === 1) {
       totalVideoDur = clipOutDurs[0];
       filterParts.push('[cv0]null[vmerged]');
       if (needsAudioInConcat) filterParts.push('[ca0]anull[amerged]');
@@ -944,8 +993,11 @@ export async function exportAudioOnly(project, onProgress, onStatus) {
     onStatus?.('Extracting & mixing audio...');
     onProgress?.(0);
 
-    const clips = project.clips;
-    const enabledAudioTracks = (project.audioTracks || []).filter((t) => t.enabled !== false);
+    const rawClips = project.useTimelinePositions
+      ? [...project.clips].sort((a, b) => (a.timelineStart || 0) - (b.timelineStart || 0))
+      : project.clips;
+    const clips = rawClips;
+    const enabledAudioTracks = getActiveAudioTracks(project);
     const muteOriginal = Boolean(project.audio?.muteOriginalAudio);
     const origMasterVol = muteOriginal ? 0 : Math.max(0, Number(project.audio?.originalVolume ?? 1));
 
@@ -1102,6 +1154,115 @@ export async function exportAudioOnly(project, onProgress, onStatus) {
       for (const fname of writtenFiles) {
         try { await f.deleteFile(fname); } catch {}
       }
+    }
+  }
+}
+
+/**
+ * Legacy Classic Mode: Fast single-video crop or solid/blur redaction (matching original v1 pipeline).
+ */
+export async function processVideoCrop(file, cropData, onProgress) {
+  const myEpoch = ++jobEpoch;
+  const f = await initFFmpeg();
+  const inputName = `classic_in.${safeExt(file, 'mp4')}`;
+  const outputName = `classic_out_${Date.now()}.mp4`;
+
+  await f.writeFile(inputName, await fetchFile(file));
+  try {
+    let filter = '';
+    if (cropData.mode === 'keep') {
+      filter = `crop=${cropData.w}:${cropData.h}:${cropData.x}:${cropData.y}`;
+    } else if (cropData.redactStyle === 'blur') {
+      filter = `[0:v]crop=${cropData.w}:${cropData.h}:${cropData.x}:${cropData.y},boxblur=20:1[b];[0:v][b]overlay=${cropData.x}:${cropData.y}`;
+    } else {
+      filter = `drawbox=x=${cropData.x}:y=${cropData.y}:w=${cropData.w}:h=${cropData.h}:color=${cropData.color}@1.0:t=fill`;
+    }
+
+    const { code } = await runExec(
+      f,
+      ['-i', inputName, '-filter_complex', filter, '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '18', '-c:a', 'copy', outputName],
+      0,
+      onProgress,
+      myEpoch
+    );
+    if (code !== 0) {
+      throw new Error(`FFmpeg crop failed with code ${code}. See console for details.`);
+    }
+    onProgress?.(100);
+    const data = await f.readFile(outputName);
+    return new Blob([data.buffer], { type: 'video/mp4' });
+  } finally {
+    if (ffmpeg?.loaded) {
+      try { await f.deleteFile(inputName); } catch {}
+      try { await f.deleteFile(outputName); } catch {}
+    }
+  }
+}
+
+/**
+ * Legacy Classic Mode: Multi-region cut or extract single-video trim (matching original v1 pipeline).
+ */
+export async function processVideoTrim(file, trimData, videoDuration, onProgress) {
+  const myEpoch = ++jobEpoch;
+  const f = await initFFmpeg();
+  const inputName = `classic_trim_in.${safeExt(file, 'mp4')}`;
+  const outputName = `classic_trim_out_${Date.now()}.mp4`;
+
+  await f.writeFile(inputName, await fetchFile(file));
+  try {
+    const regions = [...trimData.regions].sort((a, b) => a.start - b.start);
+    let keepRegions = [];
+    if (trimData.mode === 'keep') {
+      keepRegions = regions;
+    } else {
+      let currentStart = 0;
+      for (const r of regions) {
+        if (r.start > currentStart) keepRegions.push({ start: currentStart, end: r.start });
+        currentStart = Math.max(currentStart, r.end);
+      }
+      if (currentStart < videoDuration) keepRegions.push({ start: currentStart, end: videoDuration });
+    }
+    keepRegions = keepRegions.filter((r) => r.end > r.start);
+    if (!keepRegions.length) throw new Error('No video content left after trimming.');
+
+    const buildArgs = (withAudio) => {
+      let filterComplex = '';
+      let concatInputs = '';
+      for (let i = 0; i < keepRegions.length; i++) {
+        const r = keepRegions[i];
+        filterComplex += `[0:v]trim=start=${r.start}:end=${r.end},setpts=PTS-STARTPTS[v${i}]; `;
+        if (withAudio) {
+          filterComplex += `[0:a]atrim=start=${r.start}:end=${r.end},asetpts=PTS-STARTPTS[a${i}]; `;
+          concatInputs += `[v${i}][a${i}]`;
+        } else {
+          concatInputs += `[v${i}]`;
+        }
+      }
+      filterComplex += withAudio
+        ? `${concatInputs}concat=n=${keepRegions.length}:v=1:a=1[outv][outa]`
+        : `${concatInputs}concat=n=${keepRegions.length}:v=1:a=0[outv]`;
+
+      const args = ['-i', inputName, '-filter_complex', filterComplex, '-map', '[outv]'];
+      if (withAudio) args.push('-map', '[outa]');
+      args.push('-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '18');
+      if (withAudio) args.push('-c:a', 'aac'); else args.push('-an');
+      args.push(outputName);
+      return args;
+    };
+
+    let { code } = await runExec(f, buildArgs(true), videoDuration, onProgress, myEpoch);
+    if (code !== 0) {
+      try { await f.deleteFile(outputName); } catch {}
+      ({ code } = await runExec(f, buildArgs(false), videoDuration, onProgress, myEpoch));
+    }
+    if (code !== 0) throw new Error(`FFmpeg trim failed with code ${code}. See console for details.`);
+    onProgress?.(100);
+    const data = await f.readFile(outputName);
+    return new Blob([data.buffer], { type: 'video/mp4' });
+  } finally {
+    if (ffmpeg?.loaded) {
+      try { await f.deleteFile(inputName); } catch {}
+      try { await f.deleteFile(outputName); } catch {}
     }
   }
 }

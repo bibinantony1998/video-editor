@@ -1,4 +1,4 @@
-import { getTimelineLayout, getVideoKeepSegments } from './mediaUtils.js';
+import { getStudioTimelineLayout, getTimelineLayout, getVideoKeepSegments, isAudioTrackMuted } from './mediaUtils.js';
 
 export class TimelinePreviewPlayer {
   constructor({
@@ -13,6 +13,7 @@ export class TimelinePreviewPlayer {
     onPlayStateChange,
     onClipChange,
     onPlaybackEnded,
+    onAudioBlocked,
   }) {
     this.videoEl = videoEl;
     this.imageEl = imageEl;
@@ -25,6 +26,7 @@ export class TimelinePreviewPlayer {
     this.onPlayStateChange = onPlayStateChange;
     this.onClipChange = onClipChange;
     this.onPlaybackEnded = onPlaybackEnded;
+    this.onAudioBlocked = onAudioBlocked;
 
     this.project = null;
     this.currentTime = 0;
@@ -36,6 +38,13 @@ export class TimelinePreviewPlayer {
     this.pendingVideoSeek = null;
     this.showUncroppedForEditing = false;
     this.lastFrameRect = { x: 0, y: 0, w: 0, h: 0, orientedW: 1280, orientedH: 720 };
+    this.lastSeekTs = 0;
+    this._unlockingVideo = false;
+    this._videoPlayPending = false;
+    this._audioUnlocked = false;
+    this._unlockingAudioIds = new Set();
+    this._renderedMediaKey = null;
+    this._activeAudioIds = new Set();
     this.audioPool = new Map(); // trackId -> HTMLAudioElement
   }
 
@@ -65,11 +74,13 @@ export class TimelinePreviewPlayer {
       this.currentTime = 0;
       return;
     }
-    this.layout = getTimelineLayout(
-      this.project.clips,
-      this.project.settings?.transition || 'none',
-      this.project.settings?.transitionDuration || 0.5
-    );
+    this.layout = this.project.useTimelinePositions
+      ? getStudioTimelineLayout(this.project.clips)
+      : getTimelineLayout(
+          this.project.clips,
+          this.project.settings?.transition || 'none',
+          this.project.settings?.transitionDuration || 0.5
+        );
     this.totalDuration = this.layout.totalDuration;
     if (this.currentTime > this.totalDuration) {
       this.currentTime = Math.max(0, this.totalDuration);
@@ -107,7 +118,45 @@ export class TimelinePreviewPlayer {
         return it;
       }
     }
+    // In gap-aware Studio mode, t may fall inside an empty space gap!
+    if (this.project?.useTimelinePositions) {
+      return null;
+    }
     return items[items.length - 1];
+  }
+
+  previewSourceFrame(clip, sourceTime) {
+    if (!clip) return;
+    this.applyStageVisuals(clip);
+    if (clip.type === 'image') {
+      if (!this.videoEl.paused) this.videoEl.pause();
+      this.videoEl.classList.add('hidden');
+      this.imageEl.classList.remove('hidden');
+      if (this.imageEl.dataset.clipId !== String(clip.id)) {
+        this.imageEl.src = clip.url;
+        this.imageEl.dataset.clipId = String(clip.id);
+      }
+      return;
+    }
+    this.imageEl.classList.add('hidden');
+    this.videoEl.classList.remove('hidden');
+    this.videoEl.style.objectFit = 'fill';
+    const clamped = Math.max(0, Math.min(sourceTime, clip.duration || 0));
+    if (this.videoEl.dataset.clipUrl !== clip.url) {
+      this.videoEl.dataset.clipId = String(clip.id);
+      this.videoEl.dataset.clipUrl = clip.url;
+      this.pendingVideoSeek = clamped;
+      this.videoEl.src = clip.url;
+      this.videoEl.onloadeddata = () => {
+        if (this.pendingVideoSeek !== null) {
+          try { this.videoEl.currentTime = this.pendingVideoSeek; } catch {}
+          this.pendingVideoSeek = null;
+        }
+      };
+    } else if (this.videoEl.readyState >= 1 && !this.videoEl.seeking) {
+      this.videoEl.dataset.clipId = String(clip.id);
+      try { this.videoEl.currentTime = clamped; } catch {}
+    }
   }
 
   mapClipTimeToVideoSourceTime(clip, elapsedInClip) {
@@ -277,9 +326,13 @@ export class TimelinePreviewPlayer {
 
     const active = this.getActiveItemAt(this.currentTime);
     if (!active) {
+      this._renderedMediaKey = 'gap';
+      this.syncSilentHoldVideo();
       this.videoEl.classList.add('hidden');
       this.imageEl.classList.add('hidden');
-      this.onTimeUpdate?.(0, 0, null);
+      if (this.redactBoxEl) this.redactBoxEl.classList.add('hidden');
+      this.syncExternalAudio();
+      this.onTimeUpdate?.(this.currentTime, this.totalDuration, null);
       return;
     }
 
@@ -293,7 +346,8 @@ export class TimelinePreviewPlayer {
     this.applyStageVisuals(clip);
 
     if (clip.type === 'image') {
-      if (!this.videoEl.paused) this.videoEl.pause();
+      this._renderedMediaKey = `image:${clip.id}`;
+      this.syncSilentHoldVideo();
       this.videoEl.classList.add('hidden');
       this.imageEl.classList.remove('hidden');
       if (this.imageEl.dataset.clipId !== String(clip.id)) {
@@ -302,52 +356,79 @@ export class TimelinePreviewPlayer {
       }
       this.imageEl.style.objectFit = clip.fitMode === 'cover' ? 'cover' : 'contain';
     } else {
+      this._unlockingVideo = false;
+      const targetMediaKey = `video:${clip.id}`;
+      const enteredClipFromOtherState = this._renderedMediaKey !== targetMediaKey;
+      this._renderedMediaKey = targetMediaKey;
+
       this.imageEl.classList.add('hidden');
       this.videoEl.classList.remove('hidden');
       this.videoEl.style.objectFit = 'fill';
 
       const targetSrcTime = this.mapClipTimeToVideoSourceTime(clip, elapsedInClip);
+      const hasCuts = (clip.cutRegions || []).length > 0;
       const speed = Math.max(0.25, Math.min(4, Number(clip.speed) || 1));
       const muteAll = Boolean(this.project?.audio?.muteOriginalAudio || clip.muted);
       const origVol = muteAll
         ? 0
         : Math.min(1, Math.max(0, (clip.volume ?? 1) * (this.project?.audio?.originalVolume ?? 1)));
 
-      this.videoEl.muted = muteAll || origVol <= 0.001;
-      this.videoEl.volume = origVol;
-      this.videoEl.playbackRate = speed;
+      const shouldMute = muteAll || origVol <= 0.001;
+      if (this.videoEl.muted !== shouldMute) this.videoEl.muted = shouldMute;
+      if (Math.abs(this.videoEl.volume - origVol) > 0.001) this.videoEl.volume = origVol;
+      if (Math.abs((this.videoEl.playbackRate || 1) - speed) > 0.001) {
+        this.videoEl.playbackRate = speed;
+      }
 
-      const needsNewSrc = this.videoEl.dataset.clipId !== String(clip.id);
-      if (needsNewSrc) {
-        this.videoEl.dataset.clipId = String(clip.id);
-        this.pendingVideoSeek = targetSrcTime;
-        this.videoEl.src = clip.url;
+      const attachLoadedHandler = () => {
         this.videoEl.onloadeddata = () => {
           if (this.pendingVideoSeek !== null) {
             try {
+              this.lastSeekTs = performance.now();
               this.videoEl.currentTime = this.pendingVideoSeek;
             } catch {}
             this.pendingVideoSeek = null;
           }
           if (this.isPlaying && this.videoEl.paused) {
-            this.videoEl.play().catch(() => {});
+            this.attemptVideoPlay();
           }
         };
-      } else if (
-        this.videoEl.readyState >= 1 &&
-        !this.videoEl.seeking &&
-        (forceSeek ||
-          (!this.isPlaying && Math.abs(this.videoEl.currentTime - targetSrcTime) > 0.04) ||
-          (this.isPlaying && Math.abs(this.videoEl.currentTime - targetSrcTime) > 0.65))
-      ) {
-        try {
-          this.videoEl.currentTime = targetSrcTime;
-        } catch {}
+      };
+
+      const needsNewSrc = this.videoEl.dataset.clipUrl !== clip.url;
+      this.videoEl.dataset.clipId = String(clip.id);
+      if (needsNewSrc) {
+        this.videoEl.dataset.clipUrl = clip.url;
+        this.pendingVideoSeek = targetSrcTime;
+        this.lastSeekTs = performance.now();
+        this.videoEl.src = clip.url;
+        attachLoadedHandler();
+      } else if (this.videoEl.readyState < 1) {
+        if (enteredClipFromOtherState || forceSeek) {
+          this.pendingVideoSeek = targetSrcTime;
+          attachLoadedHandler();
+        }
+      } else {
+        const settleElapsed = performance.now() - (this.lastSeekTs || 0);
+        const drift = Math.abs(this.videoEl.currentTime - targetSrcTime);
+        const needsSeek =
+          forceSeek ||
+          (enteredClipFromOtherState && drift > 0.05) ||
+          (!this.isPlaying && drift > 0.04) ||
+          (this.isPlaying && (hasCuts || this.videoEl.paused) && settleElapsed > 450 && drift > 0.85);
+        if (!this.videoEl.seeking && needsSeek) {
+          try {
+            this.lastSeekTs = performance.now();
+            this.videoEl.currentTime = targetSrcTime;
+          } catch {}
+        }
       }
 
-      if (this.isPlaying && this.videoEl.paused && this.videoEl.readyState >= 2) {
-        this.videoEl.play().catch(() => {});
-      } else if (!this.isPlaying && !this.videoEl.paused) {
+      if (this.isPlaying) {
+        if (this.videoEl.paused) {
+          this.attemptVideoPlay();
+        }
+      } else if (!this.videoEl.paused) {
         this.videoEl.pause();
       }
     }
@@ -362,7 +443,9 @@ export class TimelinePreviewPlayer {
       const el = this.audioPool.get(track.id);
       if (!el) continue;
 
-      if (track.enabled === false) {
+      if (isAudioTrackMuted(this.project, track)) {
+        this._activeAudioIds.delete(track.id);
+        this._unlockingAudioIds.delete(track.id);
         if (!el.paused) el.pause();
         continue;
       }
@@ -379,9 +462,16 @@ export class TimelinePreviewPlayer {
         (track.fitToVideo === false || this.currentTime < this.totalDuration);
 
       if (!isActive) {
-        if (!el.paused) el.pause();
+        this._activeAudioIds.delete(track.id);
+        if ((!this.isPlaying || !this._unlockingAudioIds.has(track.id)) && !el.paused) {
+          el.pause();
+        }
         continue;
       }
+
+      this._unlockingAudioIds.delete(track.id);
+      const justActivated = !this._activeAudioIds.has(track.id);
+      this._activeAudioIds.add(track.id);
 
       const targetAudioTime = tStart + (track.loop ? rel % trimmedLen : rel);
       let vol = Math.min(1, Math.max(0, Number(track.volume ?? 1)));
@@ -394,20 +484,102 @@ export class TimelinePreviewPlayer {
       if (fadeOut > 0 && rel > maxSpan - fadeOut) {
         vol *= Math.max(0, (maxSpan - rel) / fadeOut);
       }
+      el.muted = false;
       el.volume = Math.min(1, Math.max(0, vol));
 
-      if (el.readyState >= 1 && Math.abs(el.currentTime - targetAudioTime) > 0.35) {
+      const audioDriftTol = justActivated ? 0.08 : 0.35;
+      if (el.readyState >= 1 && Math.abs(el.currentTime - targetAudioTime) > audioDriftTol) {
         try {
           el.currentTime = targetAudioTime;
         } catch {}
       }
 
       if (this.isPlaying && el.paused) {
-        el.play().catch(() => {});
+        const ap = el.play();
+        if (ap && typeof ap.then === 'function') {
+          ap.catch((err) => {
+            if (err?.name === 'NotAllowedError') {
+              this.onAudioBlocked?.(true);
+            }
+          });
+        }
       } else if (!this.isPlaying && !el.paused) {
         el.pause();
       }
     }
+  }
+
+  attemptVideoPlay() {
+    if (!this.videoEl?.src || !this.videoEl.paused || this._videoPlayPending) return;
+    this._videoPlayPending = true;
+    const p = this.videoEl.play();
+    if (p && typeof p.then === 'function') {
+      p.then(() => {
+        this._audioUnlocked = true;
+        this.onAudioBlocked?.(false);
+      })
+        .catch((err) => {
+          if (err?.name === 'NotAllowedError') {
+            this.onAudioBlocked?.(true);
+          }
+        })
+        .finally(() => {
+          this._videoPlayPending = false;
+        });
+    } else {
+      this._videoPlayPending = false;
+    }
+  }
+
+  /**
+   * During active playback across gaps or image holds, keep the video element playing silently
+   * instead of calling pause(), so Safari/Chrome retain unmuted user-gesture activation when
+   * entering a subsequent video clip from requestAnimationFrame.
+   */
+  syncSilentHoldVideo() {
+    if (!this.videoEl) return;
+    if (!this.isPlaying) {
+      if (!this.videoEl.paused) this.videoEl.pause();
+      return;
+    }
+    const hasVideo = (this.project?.clips || []).some((c) => c.type === 'video');
+    if (!hasVideo || !this.videoEl.src) {
+      if (!this.videoEl.paused) this.videoEl.pause();
+      return;
+    }
+    this.videoEl.muted = false;
+    this.videoEl.volume = 0;
+    if (
+      Number.isFinite(this.videoEl.duration) &&
+      this.videoEl.duration > 0.6 &&
+      this.videoEl.currentTime >= this.videoEl.duration - 0.25 &&
+      !this.videoEl.seeking
+    ) {
+      try {
+        this.lastSeekTs = performance.now();
+        this.videoEl.currentTime = 0;
+      } catch {}
+    }
+    if (this.videoEl.paused) {
+      this.attemptVideoPlay();
+    }
+  }
+
+  retryAudioPlay() {
+    if (!this.project) return;
+    const active = this.getActiveItemAt(this.currentTime);
+    if (active?.clip?.type === 'video' && this.videoEl?.src) {
+      const clip = active.clip;
+      const muteAll = Boolean(this.project?.audio?.muteOriginalAudio || clip.muted);
+      const origVol = muteAll
+        ? 0
+        : Math.min(1, Math.max(0, (clip.volume ?? 1) * (this.project?.audio?.originalVolume ?? 1)));
+      this.videoEl.muted = muteAll || origVol <= 0.001;
+      this.videoEl.volume = origVol;
+      this._videoPlayPending = false;
+      this.attemptVideoPlay();
+    }
+    this.syncExternalAudio();
   }
 
   seek(globalTime) {
@@ -422,20 +594,97 @@ export class TimelinePreviewPlayer {
     }
   }
 
+  unlockMediaElements() {
+    if (!this.project) return;
+    const active = this.getActiveItemAt(this.currentTime);
+    if ((!active || active.clip.type !== 'video') && this.videoEl) {
+      if (!this.videoEl.src) {
+        const firstVid = (this.project.clips || []).find((c) => c.type === 'video');
+        if (firstVid) {
+          this.videoEl.src = firstVid.url;
+          this.videoEl.dataset.clipId = String(firstVid.id);
+          this.videoEl.dataset.clipUrl = firstVid.url;
+        }
+      }
+      if (this.videoEl.src) {
+        this._unlockingVideo = true;
+        this.videoEl.muted = false;
+        this.videoEl.volume = 0;
+        if (this.isPlaying) {
+          this.attemptVideoPlay();
+          this._unlockingVideo = false;
+        } else {
+          const p = this.videoEl.play();
+          if (p && typeof p.then === 'function') {
+            p.then(() => {
+              const curActive = this.getActiveItemAt(this.currentTime);
+              if (!this.isPlaying || curActive?.clip?.type !== 'video') {
+                if (!this.videoEl.paused) this.videoEl.pause();
+              }
+            })
+              .catch(() => {})
+              .finally(() => {
+                this._unlockingVideo = false;
+              });
+          } else {
+            this._unlockingVideo = false;
+          }
+        }
+      }
+    }
+
+    for (const track of this.project.audioTracks || []) {
+      const el = this.audioPool.get(track.id);
+      if (!el || !el.paused || isAudioTrackMuted(this.project, track)) continue;
+      const offset = Math.max(0, Number(track.startOffset) || 0);
+      const tStart = Math.max(0, Number(track.trimStart) || 0);
+      const tEnd = Math.max(tStart + 0.1, Number(track.trimEnd ?? track.duration) || 1);
+      const rel = this.currentTime - offset;
+      const isActiveNow = rel >= 0 && (track.loop || rel < tEnd - tStart);
+      if (!isActiveNow && el.src) {
+        this._unlockingAudioIds.add(track.id);
+        el.muted = false;
+        el.volume = 0;
+        const ap = el.play();
+        if (ap && typeof ap.then === 'function') {
+          ap.then(() => {
+            const r = this.currentTime - offset;
+            const nowActive = r >= 0 && (track.loop || r < tEnd - tStart);
+            if (!this.isPlaying || !nowActive) {
+              if (!el.paused) el.pause();
+            }
+          })
+            .catch(() => {})
+            .finally(() => {
+              this._unlockingAudioIds.delete(track.id);
+            });
+        } else {
+          this._unlockingAudioIds.delete(track.id);
+        }
+      }
+    }
+  }
+
   play() {
     if (!this.project?.clips?.length) return;
+    let didReset = false;
     if (this.currentTime >= this.totalDuration - 0.05) {
       this.currentTime = 0;
+      didReset = true;
     }
     this.isPlaying = true;
     this.lastFrameTs = performance.now();
+    this.unlockMediaElements();
     this.onPlayStateChange?.(true);
-    this.renderAtTime(this.currentTime, false);
+    this.renderAtTime(this.currentTime, didReset);
     this.scheduleTick();
   }
 
   pause() {
     this.isPlaying = false;
+    this._unlockingVideo = false;
+    this._videoPlayPending = false;
+    this._unlockingAudioIds.clear();
     if (this.rafId) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
@@ -459,7 +708,25 @@ export class TimelinePreviewPlayer {
       const dt = Math.min(0.1, Math.max(0, (now - this.lastFrameTs) / 1000));
       this.lastFrameTs = now;
 
-      const nextTime = this.currentTime + dt;
+      let nextTime = this.currentTime + dt;
+      const active = this.getActiveItemAt(this.currentTime);
+      if (active?.clip?.type === 'video') {
+        const clip = active.clip;
+        const hasCuts = (clip.cutRegions || []).length > 0;
+        if (this.videoEl.seeking || this.videoEl.readyState < 2) {
+          nextTime = this.currentTime;
+        } else if (!hasCuts && !this.videoEl.paused && performance.now() - (this.lastSeekTs || 0) > 250) {
+          const speed = Math.max(0.25, Math.min(4, Number(clip.speed) || 1));
+          const trimStart = Number(clip.trimStart) || 0;
+          const trimEnd = Number(clip.trimEnd ?? clip.duration) || clip.duration;
+          const vidT = Math.max(trimStart, Math.min(this.videoEl.currentTime, trimEnd + 0.1));
+          const hwTimelineT = active.start + (vidT - trimStart) / speed;
+          if (Number.isFinite(hwTimelineT) && hwTimelineT >= active.start && hwTimelineT <= active.end + 0.08) {
+            nextTime = Math.max(this.currentTime, hwTimelineT);
+          }
+        }
+      }
+
       if (nextTime >= this.totalDuration) {
         this.currentTime = this.totalDuration;
         this.pause();
