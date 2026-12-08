@@ -1670,6 +1670,7 @@ document.addEventListener('DOMContentLoaded', () => {
       : '';
 
     studioRecordBtn.classList.toggle('hidden', isArmed);
+    studioRecordBtn.style.display = isArmed ? 'none' : '';
     studioRecordBtn.classList.toggle('is-armed', false);
     studioRecordBtn.classList.toggle('is-recording', isRec);
     studioRecordBtn.classList.toggle('is-paused', isPaused);
