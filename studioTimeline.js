@@ -19,6 +19,9 @@ export class StudioTimeline {
     onToggleAudioLaneMute,
     onScrub,
     onChange,
+    onDragStart,
+    onClearSelection,
+    onLockedAttempt,
     onEdgePreview,
     onMediaDropOnTrack,
     onFileDropOnTrack,
@@ -41,6 +44,9 @@ export class StudioTimeline {
     this.onToggleAudioLaneMute = onToggleAudioLaneMute;
     this.onScrub = onScrub;
     this.onChange = onChange;
+    this.onDragStart = onDragStart;
+    this.onClearSelection = onClearSelection;
+    this.onLockedAttempt = onLockedAttempt;
     this.onEdgePreview = onEdgePreview;
     this.onMediaDropOnTrack = onMediaDropOnTrack;
     this.onFileDropOnTrack = onFileDropOnTrack;
@@ -155,6 +161,12 @@ export class StudioTimeline {
     // Drag media bin items or external OS files onto specific lanes
     this.wireLaneDrop(this.videoLaneEl, 'video', null);
 
+    // Clicking empty background on video lane clears selection
+    this.videoLaneEl.addEventListener('mousedown', (e) => {
+      if (e.button !== 0 || e.target.closest('.track-clip')) return;
+      this.onClearSelection?.();
+    });
+
     window.addEventListener('mousemove', (e) => {
       if (!this.dragState) return;
       if (this.dragState.type === 'scrub') {
@@ -165,18 +177,36 @@ export class StudioTimeline {
         this.onScrub?.(t);
         return;
       }
+      if (this.dragState.locked) {
+        if (!this.dragState.warned && Math.abs(e.clientX - this.dragState.startX) > 5) {
+          this.dragState.warned = true;
+          this.onLockedAttempt?.();
+        }
+        return;
+      }
       this.handleDragMove(e);
     });
 
     window.addEventListener('mouseup', () => {
       if (!this.dragState) return;
       const wasScrub = this.dragState.type === 'scrub';
+      const wasLocked = Boolean(this.dragState.locked);
       this.dragState = null;
       this.hideTooltip();
-      if (!wasScrub) {
+      if (!wasScrub && !wasLocked) {
         this.onChange?.();
       }
     });
+  }
+
+  showItemTooltip(kind, id, text) {
+    const selector = kind === 'audio' ? `[data-track-id="${id}"]` : `[data-clip-id="${id}"]`;
+    const el = this.tracksAreaEl?.querySelector(selector);
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    this.showTooltip(rect.left + Math.min(80, rect.width / 2), rect.top, text);
+    clearTimeout(this._nudgeTipTimer);
+    this._nudgeTipTimer = setTimeout(() => this.hideTooltip(), 950);
   }
 
   showTooltip(clientX, clientY, text) {
@@ -473,6 +503,7 @@ export class StudioTimeline {
 
       const block = document.createElement('div');
       block.className = `track-clip video-track-clip${clip.id === this.selectedClipId ? ' selected' : ''}${clip.type === 'image' ? ' is-image' : ''}${clip.locked ? ' is-locked' : ''}`;
+      block.dataset.clipId = String(clip.id);
       block.style.left = `${leftPx}px`;
       block.style.width = `${wPx}px`;
       if (clip.thumbnailUrl) {
@@ -498,7 +529,11 @@ export class StudioTimeline {
         if (e.button !== 0) return;
         e.stopPropagation();
         this.onSelectClip?.(clip.id);
-        if (clip.locked) return;
+        if (clip.locked) {
+          this.dragState = { kind: 'video', locked: true, warned: false, startX: e.clientX };
+          return;
+        }
+        this.onDragStart?.();
         const isLeft = e.target.closest('.clip-edge-handle.left');
         const isRight = e.target.closest('.clip-edge-handle.right');
         this.dragState = {
@@ -582,6 +617,12 @@ export class StudioTimeline {
 
         this.wireLaneDrop(laneEl, 'audio', lane.id);
 
+        laneEl.addEventListener('mousedown', (e) => {
+          if (e.button !== 0 || e.target.closest('.track-clip')) return;
+          this.onClearSelection?.();
+          this.onSelectAudioLane?.(lane.id);
+        });
+
         const laneTracks = tracks.filter((t) => {
           const matched = t.laneId != null && audioLanes.some((l) => l.id === t.laneId);
           return (matched ? t.laneId : firstLaneId) === lane.id;
@@ -607,6 +648,7 @@ export class StudioTimeline {
 
           const block = document.createElement('div');
           block.className = `track-clip audio-track-clip${track.id === this.selectedAudioTrackId ? ' selected' : ''}${isMuted ? ' is-frozen' : ''}${track.locked ? ' is-locked' : ''}`;
+          block.dataset.trackId = String(track.id);
           block.style.left = `${leftPx}px`;
           block.style.width = `${wPx}px`;
           block.style.top = '4px';
@@ -632,7 +674,11 @@ export class StudioTimeline {
             if (e.button !== 0) return;
             e.stopPropagation();
             this.onSelectAudio?.(track.id);
-            if (track.locked) return;
+            if (track.locked) {
+              this.dragState = { kind: 'audio', locked: true, warned: false, startX: e.clientX };
+              return;
+            }
+            this.onDragStart?.();
             const isLeft = e.target.closest('.clip-edge-handle.left');
             const isRight = e.target.closest('.clip-edge-handle.right');
             this.dragState = {
