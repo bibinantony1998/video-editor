@@ -63,6 +63,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const studioEnableAudioBtn = document.getElementById('studio-enable-audio-btn');
   const studioRecordBtn = document.getElementById('studio-record-btn');
   const studioRecordLabel = document.getElementById('studio-record-label');
+  const studioRecArmedHint = document.getElementById('studio-rec-armed-hint');
   const studioPauseVideoOnlyBtn = document.getElementById('studio-pause-video-only-btn');
   const studioPauseBothBtn = document.getElementById('studio-pause-both-btn');
   const studioCancelRecBtn = document.getElementById('studio-cancel-rec-btn');
@@ -1668,15 +1669,17 @@ document.addEventListener('DOMContentLoaded', () => {
       ? formatTime(Math.max(0, (totalCapturedSamples - recVideoHoldStartSample) / sr), true)
       : '';
 
-    studioRecordBtn.classList.toggle('is-armed', isArmed);
+    studioRecordBtn.classList.toggle('hidden', isArmed);
+    studioRecordBtn.classList.toggle('is-armed', false);
     studioRecordBtn.classList.toggle('is-recording', isRec);
     studioRecordBtn.classList.toggle('is-paused', isPaused);
+    studioRecArmedHint?.classList.toggle('hidden', !isArmed);
     studioCancelRecBtn.classList.toggle('hidden', !activeSession);
+    studioCancelRecBtn.textContent = isArmed ? '✖ Cancel' : '✖';
+    studioCancelRecBtn.title = isArmed ? 'Cancel armed mic recording' : 'Discard recording';
     studioRecordLabel.textContent =
       recordState === 'idle'
         ? '🎙️ Rec'
-        : isArmed
-        ? '⏺ Ready (▶)'
         : isRec
         ? `⏹ Save ${tStr}`
         : `⏸ Save ${tStr}`;
@@ -1696,7 +1699,7 @@ document.addEventListener('DOMContentLoaded', () => {
       recordState === 'idle'
         ? '🎙️ Arm Mic Voiceover'
         : isArmed
-        ? '⏺ Armed (Press Play)'
+        ? '🎙️ Play Video to Record'
         : isHold
         ? `❄ Hold +${holdDurStr} • Save`
         : isRec
@@ -1708,7 +1711,7 @@ document.addEventListener('DOMContentLoaded', () => {
       studioRecordStatus.textContent = '';
     } else if (isArmed) {
       studioRecordStatus.classList.remove('hidden');
-      studioRecordStatus.textContent = `Mic armed at ${formatTime(studioPlayer.currentTime, true)} — press ▶ Play to start recording.`;
+      studioRecordStatus.textContent = `Mic ready at ${formatTime(studioPlayer.currentTime, true)} — press ▶ Play video (or Space) to start recording.`;
     } else if (isHold) {
       studioRecordStatus.classList.remove('hidden');
       studioRecordStatus.textContent = `❄ Video Frozen (+${holdDurStr}) while 🔴 Mic Rec continues (${tStr}) — press ▶ Play to resume video.`;
@@ -1918,8 +1921,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function handleRecordButtonClick() {
     if (recordState === 'idle') armVoiceRecording();
-    else if (recordState === 'armed') cancelVoiceRecording();
-    else finalizeAndSaveVoiceRecording();
+    else if (recordState === 'armed') {
+      showToast('Mic is ready — press ▶ Play on the video (or Space) to start recording, or click ✖ Cancel.', 'info', 3000);
+    } else finalizeAndSaveVoiceRecording();
   }
 
   studioRecordBtn.addEventListener('click', handleRecordButtonClick);
