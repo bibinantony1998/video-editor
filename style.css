@@ -63,7 +63,7 @@ body {
   white-space: nowrap;
   padding-right: 100%;
   box-sizing: content-box;
-  animation: ticker 30s linear infinite;
+  animation: ticker 42s linear infinite;
 }
 
 .ticker__item {
@@ -351,37 +351,163 @@ body:has(#result-workspace:not(.hidden)) .ticker-wrap {
 }
 
 .seo-content {
-  max-width: 1100px;
+  max-width: 1240px;
   margin: 0 auto;
-  padding: 2rem 2rem 4rem;
+  padding: 1.5rem 2rem 4rem;
   width: 100%;
+}
+
+.seo-section-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 0.35rem;
+  margin-bottom: 1.35rem;
+}
+
+.seo-kicker {
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #67e8f9;
+  background: rgba(6, 182, 212, 0.1);
+  border: 1px solid rgba(6, 182, 212, 0.25);
+  padding: 0.22rem 0.7rem;
+  border-radius: 999px;
+}
+
+.seo-section-head p {
+  font-size: 0.84rem;
+  color: var(--text-secondary);
 }
 
 .seo-features {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
-  gap: 1.25rem;
+  grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+  gap: 1.2rem;
   margin-bottom: 2.5rem;
 }
 
 .seo-feature-card {
-  background: var(--panel-bg);
-  border: 1px solid var(--panel-border);
-  border-radius: var(--radius-md);
-  padding: 1.35rem;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.035), rgba(14, 14, 18, 0.88) 70%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 14px;
+  padding: 1.35rem 1.4rem;
+  box-shadow: 0 14px 32px -14px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.seo-feature-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 255, 255, 0.18);
+  box-shadow: 0 18px 36px -12px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.seo-accent-purple {
+  background: radial-gradient(circle at top right, rgba(139, 92, 246, 0.12), rgba(16, 16, 20, 0.88) 65%);
+}
+.seo-accent-purple:hover {
+  border-color: rgba(139, 92, 246, 0.42);
+}
+
+.seo-accent-cyan {
+  background: radial-gradient(circle at top right, rgba(6, 182, 212, 0.12), rgba(16, 16, 20, 0.88) 65%);
+}
+.seo-accent-cyan:hover {
+  border-color: rgba(6, 182, 212, 0.42);
+}
+
+.seo-accent-emerald {
+  background: radial-gradient(circle at top right, rgba(16, 185, 129, 0.12), rgba(16, 16, 20, 0.88) 65%);
+}
+.seo-accent-emerald:hover {
+  border-color: rgba(16, 185, 129, 0.42);
+}
+
+.seo-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.seo-card-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--accent-color);
+  flex-shrink: 0;
+}
+
+.seo-accent-purple .seo-card-icon {
+  background: rgba(139, 92, 246, 0.15);
+  border-color: rgba(139, 92, 246, 0.35);
+  color: #c4b5fd;
+}
+
+.seo-accent-cyan .seo-card-icon {
+  background: rgba(6, 182, 212, 0.15);
+  border-color: rgba(6, 182, 212, 0.35);
+  color: #67e8f9;
+}
+
+.seo-accent-emerald .seo-card-icon {
+  background: rgba(16, 185, 129, 0.15);
+  border-color: rgba(16, 185, 129, 0.35);
+  color: #6ee7b7;
+}
+
+.seo-card-tag {
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .seo-feature-card h2 {
-  font-size: 0.98rem;
+  font-size: 1.02rem;
   font-weight: 700;
   color: var(--text-primary);
-  margin-bottom: 0.65rem;
+  margin: 0;
 }
 
 .seo-feature-card p {
-  font-size: 0.85rem;
+  font-size: 0.84rem;
   color: var(--text-secondary);
-  line-height: 1.65;
+  line-height: 1.6;
+  flex: 1;
+}
+
+.seo-card-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding-top: 0.35rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.seo-card-chips span {
+  font-size: 0.69rem;
+  font-weight: 600;
+  color: #cbd5e1;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 0.16rem 0.5rem;
+  border-radius: 6px;
 }
 
 .seo-howto,
