@@ -24,15 +24,18 @@ document.addEventListener('DOMContentLoaded', () => {
   const uploadZone = document.getElementById('upload-zone');
   const studioModeCard = document.getElementById('studio-mode-card');
   const classicModeCard = document.getElementById('classic-mode-card');
+  const aiModeCard = document.getElementById('ai-mode-card');
   const studioUploadBtn = document.getElementById('studio-upload-btn');
   const openEmptyStudioBtn = document.getElementById('open-empty-studio-btn');
   const classicUploadBtn = document.getElementById('classic-upload-btn');
+  const aiOpenBtn = document.getElementById('ai-open-btn');
 
   const studioFileInput = document.getElementById('studio-file-input');
   const fileInput = document.getElementById('file-input');
 
   const studioWorkspace = document.getElementById('studio-workspace');
   const workspace = document.getElementById('editor-workspace');
+  const aiWorkspace = document.getElementById('ai-workspace');
   const resultWorkspace = document.getElementById('result-workspace');
   const topbarStudioActions = document.getElementById('topbar-studio-actions');
   const projectSummaryPill = document.getElementById('project-summary-pill');
@@ -1071,6 +1074,46 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!e.target.closest('button')) fileInput.click();
   });
 
+  // Lazy AI controller loaded ONLY when Option 3 is opened (zero AI downloads before then)
+  let aiController = null;
+  async function openAiStudio(files = []) {
+    if (!aiController) {
+      const { initAiWorkspace } = await import('./aiWorkspace.js');
+      aiController = initAiWorkspace({
+        showToast,
+        onSendAudioToStudio: async (audioFile) => {
+          enterMode('studio');
+          await handleStudioFiles([audioFile], { dropTrack: 'audio' });
+        },
+        onSendVideoAndAudioToStudio: async (videoFile, audioFile) => {
+          enterMode('studio');
+          await handleStudioFiles([videoFile], { dropTrack: 'video' });
+          await handleStudioFiles([audioFile], { dropTrack: 'audio' });
+        },
+      });
+    }
+    enterMode('ai');
+    if (files?.length) aiController?.openWithFiles(files);
+  }
+
+  aiOpenBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    openAiStudio();
+  });
+  aiModeCard?.addEventListener('click', (e) => {
+    if (!e.target.closest('button')) openAiStudio();
+  });
+  aiModeCard?.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    aiModeCard.classList.add('dragover');
+  });
+  aiModeCard?.addEventListener('dragleave', () => aiModeCard.classList.remove('dragover'));
+  aiModeCard?.addEventListener('drop', (e) => {
+    e.preventDefault();
+    aiModeCard.classList.remove('dragover');
+    openAiStudio(e.dataTransfer?.files ? Array.from(e.dataTransfer.files) : []);
+  });
+
   studioModeCard.addEventListener('dragover', (e) => {
     e.preventDefault();
     studioModeCard.classList.add('dragover');
@@ -1123,16 +1166,25 @@ document.addEventListener('DOMContentLoaded', () => {
       editAgainBtn.textContent = 'Switch Mode / Home';
       projectSummaryPill.classList.remove('hidden');
       workspace.classList.add('hidden');
+      aiWorkspace?.classList.add('hidden');
       studioWorkspace.classList.remove('hidden');
       topbarStudioActions.classList.remove('hidden');
       setTimeout(() => {
         studioCropCtrl.updateSize();
         studioTimeline.fitToWidth();
       }, 60);
+    } else if (mode === 'ai') {
+      editAgainBtn.textContent = '← Back';
+      projectSummaryPill.classList.add('hidden');
+      studioWorkspace.classList.add('hidden');
+      workspace.classList.add('hidden');
+      topbarStudioActions.classList.add('hidden');
+      aiWorkspace?.classList.remove('hidden');
     } else {
       editAgainBtn.textContent = '← Back';
       projectSummaryPill.classList.add('hidden');
       studioWorkspace.classList.add('hidden');
+      aiWorkspace?.classList.add('hidden');
       topbarStudioActions.classList.add('hidden');
       workspace.classList.remove('hidden');
     }
@@ -3306,6 +3358,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (recordState !== 'idle') cancelVoiceRecording();
     studioPlayer.destroy();
     classicLegacy.reset();
+    aiController?.reset();
     mediaBin.forEach((m) => { if (m.url) try { URL.revokeObjectURL(m.url); } catch {} });
     project.clips.forEach((c) => { if (c.url) try { URL.revokeObjectURL(c.url); } catch {} });
     project.audioTracks.forEach((t) => { if (t.url) try { URL.revokeObjectURL(t.url); } catch {} });
@@ -3345,6 +3398,7 @@ document.addEventListener('DOMContentLoaded', () => {
     resultWorkspace.classList.add('hidden');
     workspace.classList.add('hidden');
     studioWorkspace.classList.add('hidden');
+    aiWorkspace?.classList.add('hidden');
     topbarStudioActions.classList.add('hidden');
     projectSummaryPill.classList.add('hidden');
     editAgainBtn.classList.add('hidden');

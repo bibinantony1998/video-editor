@@ -1266,3 +1266,174 @@ export async function processVideoTrim(file, trimData, videoDuration, onProgress
     }
   }
 }
+
+/**
+ * Extract audio track from any video/media file using FFmpeg WASM (100% offline).
+ * Supports MP3, WAV (or 16kHz mono WAV), and M4A (with optional trim range).
+ */
+export async function extractAudioFromVideoFile(file, options = {}, onProgress, onStatus) {
+  const {
+    format = 'mp3',
+    startTime = 0,
+    endTime = null,
+    bitrate = '192k',
+    mono16k = false,
+    normalize = false,
+  } = options;
+
+  const myEpoch = ++jobEpoch;
+  const f = await initFFmpeg(onStatus);
+  const inputName = `aextract_in_${Date.now()}.${safeExt(file, 'mp4')}`;
+  const outExt = format === 'wav' ? 'wav' : format === 'm4a' ? 'm4a' : 'mp3';
+  const outputName = `aextract_out_${Date.now()}.${outExt}`;
+
+  await f.writeFile(inputName, await fetchFile(file));
+
+  try {
+    onStatus?.('Inspecting media audio stream...');
+    const probe = await probeVideoFile(f, inputName, file);
+    if (!probe.hasAudio) {
+      throw new Error('No audio track was found inside this file.');
+    }
+
+    const totalDur = probe.duration || 0;
+    const safeStart = Math.max(0, Number(startTime) || 0);
+    const safeEnd =
+      endTime != null && Number.isFinite(Number(endTime)) && Number(endTime) > safeStart
+        ? Math.min(Number(endTime), totalDur || Number(endTime))
+        : totalDur || null;
+    const clipDur = safeEnd != null ? Math.max(0.1, safeEnd - safeStart) : 0;
+    const isTrimmed = safeStart > 0.02 || (safeEnd != null && totalDur > 0 && safeEnd < totalDur - 0.05);
+
+    const buildArgs = (allowStreamCopy) => {
+      const args = [];
+      if (isTrimmed && safeStart > 0) {
+        args.push('-ss', safeStart.toFixed(3));
+      }
+      args.push('-i', inputName);
+      if (isTrimmed && safeEnd != null) {
+        args.push('-t', clipDur.toFixed(3));
+      }
+      args.push('-vn');
+
+      const afList = [];
+      if (normalize) afList.push('dynaudnorm');
+
+      if (outExt === 'wav') {
+        if (afList.length) args.push('-af', afList.join(','));
+        args.push('-c:a', 'pcm_s16le');
+        if (mono16k) args.push('-ar', '16000', '-ac', '1');
+        else args.push('-ar', '44100', '-ac', '2');
+      } else if (outExt === 'm4a') {
+        if (allowStreamCopy && !isTrimmed && !normalize) {
+          args.push('-c:a', 'copy');
+        } else {
+          if (afList.length) args.push('-af', afList.join(','));
+          args.push('-c:a', 'aac', '-b:a', bitrate);
+        }
+      } else {
+        if (afList.length) args.push('-af', afList.join(','));
+        args.push('-c:a', 'libmp3lame', '-b:a', bitrate, '-ar', '44100', '-ac', '2');
+      }
+
+      args.push(outputName);
+      return args;
+    };
+
+    onStatus?.(`Extracting ${outExt.toUpperCase()} audio locally...`);
+    let { code, logs } = await runExec(f, buildArgs(true), clipDur || totalDur || 10, onProgress, myEpoch);
+    if (code !== 0 && outExt === 'm4a') {
+      try { await f.deleteFile(outputName); } catch {}
+      ({ code, logs } = await runExec(f, buildArgs(false), clipDur || totalDur || 10, onProgress, myEpoch));
+    }
+    if (code !== 0) {
+      throw new Error(`Audio extraction failed (code ${code}): ${logs.slice(-4).join(' | ')}`);
+    }
+
+    onProgress?.(100);
+    const data = await f.readFile(outputName);
+    const mime =
+      outExt === 'wav' ? 'audio/wav' : outExt === 'm4a' ? 'audio/mp4' : 'audio/mpeg';
+    const baseName = String(file?.name || 'audio').replace(/\.[^.]+$/, '') || 'audio';
+    const filename = `${baseName}-extracted.${outExt}`;
+    const blob = new Blob([data.buffer], { type: mime });
+    return { blob, filename, mime, format: outExt, duration: clipDur || totalDur };
+  } finally {
+    if (ffmpeg?.loaded) {
+      try { await f.deleteFile(inputName); } catch {}
+      try { await f.deleteFile(outputName); } catch {}
+    }
+  }
+}
+
+/**
+ * Fallback decoder for Whisper: converts any video/audio file into 16kHz mono Float32Array PCM.
+ */
+export async function decodeMediaTo16kPcmViaFFmpeg(file, onProgress, onStatus) {
+  const myEpoch = ++jobEpoch;
+  const f = await initFFmpeg(onStatus);
+  const inputName = `whisper_in_${Date.now()}.${safeExt(file, 'mp4')}`;
+  const outputName = `whisper_out_${Date.now()}.f32`;
+  await f.writeFile(inputName, await fetchFile(file));
+
+  try {
+    const probe = await probeVideoFile(f, inputName, file);
+    if (!probe.hasAudio) {
+      throw new Error('No audio track was found inside this file.');
+    }
+    onStatus?.('Preparing 16kHz mono audio for AI transcription...');
+    const { code, logs } = await runExec(
+      f,
+      ['-i', inputName, '-vn', '-ac', '1', '-ar', '16000', '-f', 'f32le', outputName],
+      probe.duration || 10,
+      onProgress,
+      myEpoch
+    );
+    if (code !== 0) {
+      throw new Error(`Audio decode failed (code ${code}): ${logs.slice(-4).join(' | ')}`);
+    }
+    const data = await f.readFile(outputName);
+    const copy = new Uint8Array(data).buffer;
+    return {
+      pcm: new Float32Array(copy),
+      duration: probe.duration || data.byteLength / (4 * 16000),
+    };
+  } finally {
+    if (ffmpeg?.loaded) {
+      try { await f.deleteFile(inputName); } catch {}
+      try { await f.deleteFile(outputName); } catch {}
+    }
+  }
+}
+
+/**
+ * Convert an in-memory WAV Blob (e.g., from AI TTS) into compressed MP3 via FFmpeg WASM.
+ */
+export async function convertWavBlobToMp3(wavBlob, bitrate = '192k', onProgress, onStatus) {
+  const myEpoch = ++jobEpoch;
+  const f = await initFFmpeg(onStatus);
+  const inputName = `tts_in_${Date.now()}.wav`;
+  const outputName = `tts_out_${Date.now()}.mp3`;
+  await f.writeFile(inputName, await fetchFile(wavBlob));
+
+  try {
+    onStatus?.('Encoding AI audio to MP3...');
+    const { code, logs } = await runExec(
+      f,
+      ['-i', inputName, '-c:a', 'libmp3lame', '-b:a', bitrate, outputName],
+      10,
+      onProgress,
+      myEpoch
+    );
+    if (code !== 0) {
+      throw new Error(`MP3 encoding failed (code ${code}): ${logs.slice(-4).join(' | ')}`);
+    }
+    const data = await f.readFile(outputName);
+    return new Blob([data.buffer], { type: 'audio/mpeg' });
+  } finally {
+    if (ffmpeg?.loaded) {
+      try { await f.deleteFile(inputName); } catch {}
+      try { await f.deleteFile(outputName); } catch {}
+    }
+  }
+}
