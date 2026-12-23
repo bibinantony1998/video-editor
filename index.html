@@ -938,13 +938,20 @@
         <!-- TAB 1: EXTRACT AUDIO FROM VIDEO -->
         <div class="ai-tab-panel" data-panel="extract">
           <div class="ai-panel-grid">
-            <div class="ai-card">
-              <h3>Source Video</h3>
+            <div class="ai-card ai-source-card">
+              <div class="ai-card-head">
+                <h3>Source Video</h3>
+                <span id="ai-extract-source-status" class="ai-step-status hidden">✓ Extracted</span>
+              </div>
               <input type="file" id="ai-extract-file-input" accept="video/*,audio/*" class="hidden" />
               <div id="ai-extract-drop" class="ai-drop-box">
                 <span id="ai-extract-selected-badge" class="ai-selected-badge hidden">✓ SELECTED</span>
                 <p id="ai-extract-drop-title" class="ai-drop-title">Drop a video here or click to browse</p>
                 <p id="ai-extract-file-meta" class="ai-drop-meta">Supports MP4, MOV, MKV, WebM, AVI — extracted directly in browser via FFmpeg WASM.</p>
+                <div id="ai-extract-drop-actions" class="ai-drop-actions hidden">
+                  <button type="button" id="ai-extract-replace-btn" class="tiny-btn accent-tiny-btn">↑ Upload New File</button>
+                  <button type="button" id="ai-extract-clear-btn" class="tiny-btn">✕ Clear</button>
+                </div>
               </div>
 
               <div class="ai-form-grid">
@@ -980,19 +987,27 @@
                 <span>Normalize audio loudness</span>
               </label>
 
-              <button type="button" id="ai-extract-run-btn" class="btn primary-btn full-width">
-                Extract Audio Offline (No AI Download Needed)
-              </button>
+              <div class="ai-run-wrap">
+                <button type="button" id="ai-extract-run-btn" class="btn primary-btn full-width ai-run-btn">
+                  Extract Audio Offline (No AI Download Needed)
+                </button>
+                <p id="ai-extract-run-hint" class="ai-run-hint hidden">Done — change settings above if you want to re-extract.</p>
+              </div>
             </div>
 
             <div id="ai-extract-result" class="ai-card ai-result-card hidden">
-              <h3>Extracted Audio</h3>
+              <div class="ai-card-head">
+                <h3>Extracted Audio</h3>
+                <span id="ai-extract-ready-badge" class="ai-ready-badge">✓ Ready</span>
+              </div>
               <p id="ai-extract-result-meta" class="ai-drop-meta"></p>
               <audio id="ai-extract-preview" controls class="ai-audio-player"></audio>
-              <div class="ai-result-actions">
-                <button type="button" id="ai-extract-download-btn" class="btn primary-btn">Download Audio</button>
-                <button type="button" id="ai-extract-to-transcribe-btn" class="btn secondary-btn">Send to Transcript Tab →</button>
-                <button type="button" id="ai-extract-to-studio-btn" class="btn outline-btn">Add to Timeline Studio</button>
+              <div class="ai-result-actions-stack">
+                <div class="ai-result-primary-grid">
+                  <button type="button" id="ai-extract-download-btn" class="btn ai-download-btn">↓ Download Audio</button>
+                  <button type="button" id="ai-extract-to-transcribe-btn" class="btn primary-btn">Next: Transcript →</button>
+                </div>
+                <button type="button" id="ai-extract-to-studio-btn" class="btn outline-btn full-width ai-utility-btn">Add to Timeline Studio</button>
               </div>
             </div>
           </div>
@@ -1000,19 +1015,25 @@
 
         <!-- TAB 2: EXTRACT TRANSCRIPT FROM VIDEO OR AUDIO -->
         <div class="ai-tab-panel hidden" data-panel="transcribe">
-          <div class="ai-panel-grid">
-            <div class="ai-card">
-              <h3>Video or Audio Source</h3>
+          <div class="ai-panel-grid ai-panel-grid--wide-result">
+            <div class="ai-card ai-source-card">
+              <div class="ai-card-head">
+                <h3>Video or Audio Source</h3>
+                <span id="ai-tr-source-status" class="ai-step-status hidden">✓ Transcribed</span>
+              </div>
               <input type="file" id="ai-tr-file-input" accept="video/*,audio/*" class="hidden" />
               <div id="ai-tr-drop" class="ai-drop-box">
                 <span id="ai-tr-selected-badge" class="ai-selected-badge hidden">✓ SELECTED</span>
                 <p id="ai-tr-drop-title" class="ai-drop-title">Drop any video or audio file, or click to browse</p>
-                <p id="ai-tr-file-meta" class="ai-drop-meta">No audio uploaded yet. Or load a video in Tab 1 and click Send to Transcript Tab.</p>
+                <p id="ai-tr-file-meta" class="ai-drop-meta">No audio uploaded yet. Or load a video in Tab 1 and click Next: Transcript.</p>
+                <div id="ai-tr-drop-actions" class="ai-drop-actions hidden">
+                  <button type="button" id="ai-tr-replace-btn" class="tiny-btn accent-tiny-btn">↑ Upload New File</button>
+                  <button type="button" id="ai-tr-clear-btn" class="tiny-btn">✕ Clear</button>
+                </div>
               </div>
 
               <div id="ai-tr-source-bar" class="ai-source-bar hidden">
                 <audio id="ai-tr-source-preview" controls class="ai-audio-player ai-audio-mini"></audio>
-                <button type="button" id="ai-tr-clear-btn" class="tiny-btn">✕ Clear</button>
               </div>
 
               <div class="ai-form-grid">
@@ -1033,26 +1054,36 @@
                 </label>
               </div>
 
-              <button type="button" id="ai-tr-run-btn" class="btn primary-btn full-width">
-                Extract Transcript Offline
-              </button>
+              <div class="ai-run-wrap">
+                <button type="button" id="ai-tr-run-btn" class="btn primary-btn full-width ai-run-btn">
+                  Extract Transcript Offline
+                </button>
+                <p id="ai-tr-run-hint" class="ai-run-hint hidden">Done — change language, mode, or model above to re-run.</p>
+              </div>
             </div>
 
             <div id="ai-tr-result" class="ai-card ai-result-card hidden">
               <div class="ai-result-head">
-                <h3>Transcript Output <span id="ai-tr-edited-badge" class="ai-edited-badge hidden">Edited</span></h3>
+                <div class="ai-card-head-inline">
+                  <h3>Transcript Output</h3>
+                  <span id="ai-tr-ready-badge" class="ai-ready-badge">✓ Ready</span>
+                  <span id="ai-tr-edited-badge" class="ai-edited-badge hidden">Edited</span>
+                </div>
                 <div class="ai-result-mini-actions">
                   <button type="button" id="ai-tr-paragraph-btn" class="tiny-btn accent-tiny-btn" title="Separate long text into easy-to-read paragraphs">¶ Paragraphs</button>
                   <button type="button" id="ai-tr-reset-btn" class="tiny-btn hidden" title="Restore original unedited transcript">↺ Original</button>
                   <button type="button" id="ai-tr-copy-btn" class="tiny-btn">Copy</button>
-                  <button type="button" id="ai-tr-dl-txt" class="tiny-btn">.TXT</button>
-                  <button type="button" id="ai-tr-dl-srt" class="tiny-btn">.SRT</button>
-                  <button type="button" id="ai-tr-dl-vtt" class="tiny-btn">.VTT</button>
                 </div>
               </div>
-              <textarea id="ai-tr-output-text" class="ai-textarea" rows="9" placeholder="Transcript text will appear here (you can edit or format into paragraphs before sending to Tab 3)..."></textarea>
-              <div class="ai-result-actions">
-                <button type="button" id="ai-tr-to-tts-btn" class="btn primary-btn">Send Text to AI Voice →</button>
+              <textarea id="ai-tr-output-text" class="ai-textarea" rows="10" placeholder="Transcript text will appear here (you can edit or format into paragraphs before sending to Tab 3)..."></textarea>
+              <div class="ai-tr-action-bar">
+                <div class="ai-export-group" role="group" aria-label="Download transcript">
+                  <span class="ai-export-label">Download</span>
+                  <button type="button" id="ai-tr-dl-txt" class="ai-export-btn">.TXT</button>
+                  <button type="button" id="ai-tr-dl-srt" class="ai-export-btn">.SRT</button>
+                  <button type="button" id="ai-tr-dl-vtt" class="ai-export-btn">.VTT</button>
+                </div>
+                <button type="button" id="ai-tr-to-tts-btn" class="btn primary-btn ai-tr-next-btn">Next: AI Voice Studio →</button>
               </div>
               <div id="ai-tr-chunks-section" class="ai-chunks-section hidden">
                 <div class="ai-chunks-header">
@@ -1068,9 +1099,12 @@
         <!-- TAB 3: CREATE AI AUDIO FROM TRANSCRIPT OR TEXT FILE -->
         <div class="ai-tab-panel hidden" data-panel="tts">
           <div class="ai-panel-grid">
-            <div class="ai-card">
+            <div class="ai-card ai-source-card">
               <div class="ai-result-head">
-                <h3>Script, Transcript, or Subtitle File</h3>
+                <div class="ai-card-head-inline">
+                  <h3>Script, Transcript, or Subtitle File</h3>
+                  <span id="ai-tts-source-status" class="ai-step-status hidden">✓ Generated</span>
+                </div>
                 <input type="file" id="ai-tts-file-input" accept=".txt,.srt,.vtt,text/plain" class="hidden" />
                 <div class="ai-result-mini-actions">
                   <button type="button" id="ai-tts-paragraph-btn" class="tiny-btn" title="Separate long text into paragraphs for easier reading">¶ Paragraphs</button>
@@ -1112,19 +1146,27 @@
                 </label>
               </div>
 
-              <button type="button" id="ai-tts-run-btn" class="btn primary-btn full-width">
-                Generate AI Audio Offline
-              </button>
+              <div class="ai-run-wrap">
+                <button type="button" id="ai-tts-run-btn" class="btn primary-btn full-width ai-run-btn">
+                  Generate AI Audio Offline
+                </button>
+                <p id="ai-tts-run-hint" class="ai-run-hint hidden">Done — change script or voice settings above to regenerate.</p>
+              </div>
             </div>
 
             <div id="ai-tts-result" class="ai-card ai-result-card hidden">
-              <h3>Generated AI Audio</h3>
+              <div class="ai-card-head">
+                <h3>Generated AI Audio</h3>
+                <span id="ai-tts-ready-badge" class="ai-ready-badge">✓ Ready</span>
+              </div>
               <p id="ai-tts-result-meta" class="ai-drop-meta"></p>
               <audio id="ai-tts-preview" controls class="ai-audio-player"></audio>
-              <div class="ai-result-actions">
-                <button type="button" id="ai-tts-download-btn" class="btn primary-btn">Download AI Audio</button>
-                <button type="button" id="ai-tts-to-studio-btn" class="btn secondary-btn">Add to Timeline Studio</button>
-                <button type="button" id="ai-tts-merge-video-btn" class="btn outline-btn hidden">Merge With Loaded Video</button>
+              <div class="ai-result-actions-stack">
+                <div class="ai-result-primary-grid">
+                  <button type="button" id="ai-tts-download-btn" class="btn ai-download-btn">↓ Download AI Audio</button>
+                  <button type="button" id="ai-tts-to-studio-btn" class="btn primary-btn">Add to Timeline Studio</button>
+                </div>
+                <button type="button" id="ai-tts-merge-video-btn" class="btn outline-btn full-width ai-utility-btn hidden">Merge With Loaded Video</button>
               </div>
             </div>
           </div>

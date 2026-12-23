@@ -319,14 +319,19 @@ export function initAiWorkspace({
     extractFile: null,
     extractMeta: null,
     extractOutput: null, // { file, blob, url, filename, duration }
+    extractRunFileKey: null,
+    extractRunSig: null,
     transcribeFile: null,
     transcribeSourceUrl: null,
     transcribeMeta: null,
+    trRunFileKey: null,
+    trRunSig: null,
     rawTranscriptText: '',
     transcriptText: '',
     transcriptChunks: [],
     ttsCues: [],
     ttsOutput: null, // { file, blob, url, filename, duration, sampleRate }
+    ttsRunSig: null,
     sourceVideoForStudio: null,
     worker: null,
     activeJobId: 0,
@@ -363,18 +368,25 @@ export function initAiWorkspace({
   const extractDropTitleEl = document.getElementById('ai-extract-drop-title');
   const extractFileInput = document.getElementById('ai-extract-file-input');
   const extractFileMetaEl = document.getElementById('ai-extract-file-meta');
+  const extractDropActions = document.getElementById('ai-extract-drop-actions');
+  const extractReplaceBtn = document.getElementById('ai-extract-replace-btn');
+  const extractClearBtn = document.getElementById('ai-extract-clear-btn');
   const extractFormatSel = document.getElementById('ai-extract-format');
   const extractBitrateSel = document.getElementById('ai-extract-bitrate');
   const extractStartInput = document.getElementById('ai-extract-start');
   const extractEndInput = document.getElementById('ai-extract-end');
   const extractNormCheck = document.getElementById('ai-extract-normalize');
   const extractRunBtn = document.getElementById('ai-extract-run-btn');
+  const extractRunHint = document.getElementById('ai-extract-run-hint');
+  const extractSourceStatus = document.getElementById('ai-extract-source-status');
+  const extractReadyBadge = document.getElementById('ai-extract-ready-badge');
   const extractResultCard = document.getElementById('ai-extract-result');
   const extractResultMeta = document.getElementById('ai-extract-result-meta');
   const extractAudioPreview = document.getElementById('ai-extract-preview');
   const extractDownloadBtn = document.getElementById('ai-extract-download-btn');
   const extractToTranscribeBtn = document.getElementById('ai-extract-to-transcribe-btn');
   const extractToStudioBtn = document.getElementById('ai-extract-to-studio-btn');
+  const extractPanel = root.querySelector('.ai-tab-panel[data-panel="extract"]');
 
   // Transcribe Tab Elements
   const trDropZone = document.getElementById('ai-tr-drop');
@@ -382,6 +394,8 @@ export function initAiWorkspace({
   const trDropTitleEl = document.getElementById('ai-tr-drop-title');
   const trFileInput = document.getElementById('ai-tr-file-input');
   const trFileMetaEl = document.getElementById('ai-tr-file-meta');
+  const trDropActions = document.getElementById('ai-tr-drop-actions');
+  const trReplaceBtn = document.getElementById('ai-tr-replace-btn');
   const trSourceBar = document.getElementById('ai-tr-source-bar');
   const trSourcePreview = document.getElementById('ai-tr-source-preview');
   const trClearBtn = document.getElementById('ai-tr-clear-btn');
@@ -389,7 +403,11 @@ export function initAiWorkspace({
   const trTaskSel = document.getElementById('ai-tr-task');
   const trModelSel = document.getElementById('ai-tr-model');
   const trRunBtn = document.getElementById('ai-tr-run-btn');
+  const trRunHint = document.getElementById('ai-tr-run-hint');
+  const trSourceStatus = document.getElementById('ai-tr-source-status');
+  const trReadyBadge = document.getElementById('ai-tr-ready-badge');
   const trResultCard = document.getElementById('ai-tr-result');
+  const trPanel = root.querySelector('.ai-tab-panel[data-panel="transcribe"]');
   const trEditedBadge = document.getElementById('ai-tr-edited-badge');
   const trParagraphBtn = document.getElementById('ai-tr-paragraph-btn');
   const trResetBtn = document.getElementById('ai-tr-reset-btn');
@@ -420,7 +438,11 @@ export function initAiWorkspace({
   const ttsScriptInput = document.getElementById('ai-tts-script');
   const ttsHintEl = document.getElementById('ai-tts-script-hint');
   const ttsRunBtn = document.getElementById('ai-tts-run-btn');
+  const ttsRunHint = document.getElementById('ai-tts-run-hint');
+  const ttsSourceStatus = document.getElementById('ai-tts-source-status');
+  const ttsReadyBadge = document.getElementById('ai-tts-ready-badge');
   const ttsResultCard = document.getElementById('ai-tts-result');
+  const ttsPanel = root.querySelector('.ai-tab-panel[data-panel="tts"]');
   const ttsResultMeta = document.getElementById('ai-tts-result-meta');
   const ttsAudioPreview = document.getElementById('ai-tts-preview');
   const ttsDownloadBtn = document.getElementById('ai-tts-download-btn');
@@ -437,6 +459,233 @@ export function initAiWorkspace({
     tabBtns.forEach((b) => b.classList.toggle('active', b.dataset.tab === tabName));
     tabPanels.forEach((p) => p.classList.toggle('hidden', p.dataset.panel !== tabName));
   }
+
+  function getFileKey(file) {
+    if (!file) return null;
+    return `${file.name}::${file.size}::${file.lastModified || 0}`;
+  }
+
+  function getExtractSig() {
+    return JSON.stringify([
+      getFileKey(state.extractFile),
+      extractFormatSel?.value || '',
+      extractBitrateSel?.value || '',
+      extractStartInput?.value || '0',
+      (extractEndInput?.value || '').trim(),
+      Boolean(extractNormCheck?.checked),
+    ]);
+  }
+
+  function getTrSig() {
+    const sourceFile = state.transcribeFile || state.extractFile;
+    return JSON.stringify([
+      getFileKey(sourceFile),
+      trLangSel?.value || '',
+      trTaskSel?.value || '',
+      trModelSel?.value || '',
+    ]);
+  }
+
+  function getTtsSig() {
+    return JSON.stringify([
+      (ttsScriptInput?.value || '').trim(),
+      ttsEngineSel?.value || '',
+      ttsVoiceSel?.value || '',
+      ttsSpeedInput?.value || '1',
+      ttsFormatSel?.value || '',
+      Boolean(ttsTimedCheck?.checked),
+      state.ttsCues.length,
+    ]);
+  }
+
+  function applyTabUiState({
+    tabName,
+    panelEl,
+    resultCardEl,
+    runBtnEl,
+    runHintEl,
+    sourceStatusEl,
+    readyBadgeEl,
+    hasResult,
+    isNewFile,
+    isDirty,
+    labels,
+  }) {
+    const tabBtn = tabBtns.find((b) => b.dataset.tab === tabName);
+    tabBtn?.classList.toggle('is-done', hasResult && !isNewFile);
+    panelEl?.classList.toggle('has-result', hasResult);
+    resultCardEl?.classList.toggle('hidden', !hasResult);
+    resultCardEl?.classList.toggle('is-stale', hasResult && isNewFile);
+
+    if (!runBtnEl) return;
+    runBtnEl.classList.remove('primary-btn', 'ai-run-btn--done', 'ai-run-btn--dirty');
+
+    if (sourceStatusEl) {
+      sourceStatusEl.classList.toggle('hidden', !hasResult);
+      sourceStatusEl.classList.remove('is-dirty', 'is-new-file');
+    }
+    if (readyBadgeEl) {
+      readyBadgeEl.classList.toggle('is-stale', hasResult && isNewFile);
+    }
+    if (runHintEl) {
+      runHintEl.classList.toggle('hidden', !hasResult);
+      runHintEl.classList.remove('is-dirty', 'is-new-file');
+    }
+
+    if (!hasResult) {
+      runBtnEl.classList.add('primary-btn');
+      runBtnEl.textContent = labels.fresh;
+      return;
+    }
+
+    if (isNewFile) {
+      runBtnEl.classList.add('primary-btn');
+      runBtnEl.textContent = labels.newFile;
+      if (sourceStatusEl) {
+        sourceStatusEl.textContent = 'New file';
+        sourceStatusEl.classList.add('is-new-file');
+      }
+      if (readyBadgeEl) readyBadgeEl.textContent = 'Previous Output';
+      if (runHintEl) {
+        runHintEl.textContent = labels.newFileHint;
+        runHintEl.classList.add('is-new-file');
+      }
+      return;
+    }
+
+    if (isDirty) {
+      runBtnEl.classList.add('ai-run-btn--dirty');
+      runBtnEl.textContent = labels.dirty;
+      if (sourceStatusEl) {
+        sourceStatusEl.textContent = 'Settings changed';
+        sourceStatusEl.classList.add('is-dirty');
+      }
+      if (readyBadgeEl) readyBadgeEl.textContent = '✓ Ready';
+      if (runHintEl) {
+        runHintEl.textContent = labels.dirtyHint;
+        runHintEl.classList.add('is-dirty');
+      }
+      return;
+    }
+
+    runBtnEl.classList.add('ai-run-btn--done');
+    runBtnEl.textContent = labels.done;
+    if (sourceStatusEl) sourceStatusEl.textContent = labels.doneBadge;
+    if (readyBadgeEl) readyBadgeEl.textContent = '✓ Ready';
+    if (runHintEl) runHintEl.textContent = labels.doneHint;
+  }
+
+  function refreshExtractStateUi() {
+    const hasResult = Boolean(state.extractOutput);
+    const currentKey = getFileKey(state.extractFile);
+    const isNewFile = hasResult && Boolean(state.extractRunFileKey && currentKey !== state.extractRunFileKey);
+    const isDirty = hasResult && !isNewFile && getExtractSig() !== state.extractRunSig;
+
+    applyTabUiState({
+      tabName: 'extract',
+      panelEl: extractPanel,
+      resultCardEl: extractResultCard,
+      runBtnEl: extractRunBtn,
+      runHintEl: extractRunHint,
+      sourceStatusEl: extractSourceStatus,
+      readyBadgeEl: extractReadyBadge,
+      hasResult,
+      isNewFile,
+      isDirty,
+      labels: {
+        fresh: 'Extract Audio Offline (No AI Download Needed)',
+        done: '↻ Re-extract Audio',
+        dirty: '↻ Re-extract with New Settings',
+        newFile: currentKey ? 'Extract Audio for New File' : 'Extract Audio Offline (No AI Download Needed)',
+        doneBadge: '✓ Extracted',
+        doneHint: 'Already extracted — use Download or Next: Transcript on the right.',
+        dirtyHint: 'Settings changed — click above to re-extract.',
+        newFileHint: currentKey
+          ? 'New source selected — previous result stays available until you re-extract.'
+          : 'Upload a new video or audio above — previous result stays available on the right.',
+      },
+    });
+  }
+
+  function refreshTrStateUi() {
+    const hasResult = Boolean(state.trRunSig);
+    const currentKey = getFileKey(state.transcribeFile || state.extractFile);
+    const isNewFile = hasResult && Boolean(state.trRunFileKey && currentKey !== state.trRunFileKey);
+    const isDirty = hasResult && !isNewFile && getTrSig() !== state.trRunSig;
+
+    applyTabUiState({
+      tabName: 'transcribe',
+      panelEl: trPanel,
+      resultCardEl: trResultCard,
+      runBtnEl: trRunBtn,
+      runHintEl: trRunHint,
+      sourceStatusEl: trSourceStatus,
+      readyBadgeEl: trReadyBadge,
+      hasResult,
+      isNewFile,
+      isDirty,
+      labels: {
+        fresh: 'Extract Transcript Offline',
+        done: '↻ Re-run Transcription',
+        dirty: '↻ Re-run with New Settings',
+        newFile: currentKey ? 'Extract Transcript for New File' : 'Extract Transcript Offline',
+        doneBadge: '✓ Transcribed',
+        doneHint: 'Transcript ready — copy, download, or send to AI Voice on the right.',
+        dirtyHint: 'Settings changed — click above to re-run transcription.',
+        newFileHint: currentKey
+          ? 'New media loaded — previous transcript stays visible until you re-run.'
+          : 'Upload a new video or audio above — previous transcript stays visible on the right.',
+      },
+    });
+  }
+
+  function refreshTtsStateUi() {
+    const hasResult = Boolean(state.ttsOutput);
+    const isDirty = hasResult && getTtsSig() !== state.ttsRunSig;
+
+    applyTabUiState({
+      tabName: 'tts',
+      panelEl: ttsPanel,
+      resultCardEl: ttsResultCard,
+      runBtnEl: ttsRunBtn,
+      runHintEl: ttsRunHint,
+      sourceStatusEl: ttsSourceStatus,
+      readyBadgeEl: ttsReadyBadge,
+      hasResult,
+      isNewFile: false,
+      isDirty,
+      labels: {
+        fresh: 'Generate AI Audio Offline',
+        done: '↻ Regenerate Audio',
+        dirty: '↻ Regenerate with New Settings',
+        newFile: 'Generate AI Audio Offline',
+        doneBadge: '✓ Generated',
+        doneHint: 'Audio ready — download or add to Timeline Studio on the right.',
+        dirtyHint: 'Script or voice changed — click above to regenerate.',
+        newFileHint: '',
+      },
+    });
+  }
+
+  function revealResultOnSmallScreen(cardEl) {
+    if (!cardEl || window.innerWidth > 900) return;
+    requestAnimationFrame(() => {
+      cardEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+  }
+
+  // Keep button states reactive to setting changes
+  [extractFormatSel, extractBitrateSel, extractStartInput, extractEndInput, extractNormCheck].forEach((el) => {
+    el?.addEventListener('change', refreshExtractStateUi);
+    el?.addEventListener('input', refreshExtractStateUi);
+  });
+  [trLangSel, trTaskSel, trModelSel].forEach((el) => {
+    el?.addEventListener('change', refreshTrStateUi);
+  });
+  [ttsEngineSel, ttsVoiceSel, ttsSpeedInput, ttsFormatSel, ttsTimedCheck].forEach((el) => {
+    el?.addEventListener('change', refreshTtsStateUi);
+    el?.addEventListener('input', refreshTtsStateUi);
+  });
 
   tabBtns.forEach((btn) => {
     btn.addEventListener('click', () => switchTab(btn.dataset.tab));
@@ -547,6 +796,19 @@ export function initAiWorkspace({
     });
   }
 
+  function clearExtractMedia() {
+    state.extractFile = null;
+    state.extractMeta = null;
+    extractDropZone?.classList.remove('is-selected');
+    extractSelectedBadge?.classList.add('hidden');
+    extractDropActions?.classList.add('hidden');
+    if (extractDropTitleEl) extractDropTitleEl.textContent = 'Drop a video here or click to browse';
+    extractFileMetaEl.textContent = 'Supports MP4, MOV, MKV, WebM, AVI — extracted directly in browser via FFmpeg WASM.';
+    extractStartInput.value = '0';
+    extractEndInput.value = '';
+    refreshExtractStateUi();
+  }
+
   async function loadExtractMedia(files) {
     const file = files?.[0];
     if (!file) return;
@@ -560,6 +822,7 @@ export function initAiWorkspace({
 
     extractDropZone?.classList.add('is-selected');
     extractSelectedBadge?.classList.remove('hidden');
+    extractDropActions?.classList.remove('hidden');
     if (extractDropTitleEl) extractDropTitleEl.textContent = file.name;
     extractFileMetaEl.textContent = `${formatFileSize(file.size)} — click or drop another file to replace`;
     updateMergeVideoBtn();
@@ -578,6 +841,8 @@ export function initAiWorkspace({
         extractStartInput.value = '0';
         extractEndInput.value = '';
       }
+    } finally {
+      refreshExtractStateUi();
     }
   }
 
@@ -590,13 +855,15 @@ export function initAiWorkspace({
     }
     trDropZone?.classList.remove('is-selected');
     trSelectedBadge?.classList.add('hidden');
+    trDropActions?.classList.add('hidden');
     if (trDropTitleEl) trDropTitleEl.textContent = 'Drop any video or audio file, or click to browse';
-    trFileMetaEl.textContent = 'No audio uploaded yet. Or load a video in Tab 1 and click Send to Transcript Tab.';
+    trFileMetaEl.textContent = 'No audio uploaded yet. Or load a video in Tab 1 and click Next: Transcript.';
     if (trSourcePreview) {
       trSourcePreview.pause();
       trSourcePreview.src = '';
     }
     trSourceBar?.classList.add('hidden');
+    refreshTrStateUi();
   }
 
   async function loadTranscribeMedia(files) {
@@ -613,6 +880,7 @@ export function initAiWorkspace({
     // Immediately show selected state so shipping from Tab 1 gives instant visual feedback
     trDropZone?.classList.add('is-selected');
     trSelectedBadge?.classList.remove('hidden');
+    trDropActions?.classList.remove('hidden');
     if (trDropTitleEl) trDropTitleEl.textContent = file.name;
     trFileMetaEl.textContent = `${formatFileSize(file.size)} — selected for offline transcription`;
 
@@ -628,6 +896,7 @@ export function initAiWorkspace({
       trSourceBar?.classList.add('hidden');
     }
     updateMergeVideoBtn();
+    refreshTrStateUi();
 
     try {
       const meta = kind === 'video' ? await inspectVideoFile(file) : await inspectAudioFile(file);
@@ -640,6 +909,18 @@ export function initAiWorkspace({
     }
   }
 
+  extractReplaceBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    extractFileInput?.click();
+  });
+  extractClearBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    clearExtractMedia();
+  });
+  trReplaceBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    trFileInput?.click();
+  });
   trClearBtn?.addEventListener('click', (e) => {
     e.stopPropagation();
     clearTranscribeMedia();
@@ -689,10 +970,13 @@ export function initAiWorkspace({
       const outFile = new File([res.blob], res.filename, { type: res.mime });
       const url = URL.createObjectURL(res.blob);
       state.extractOutput = { file: outFile, blob: res.blob, url, filename: res.filename, duration: res.duration };
+      state.extractRunFileKey = getFileKey(state.extractFile);
+      state.extractRunSig = getExtractSig();
 
       extractAudioPreview.src = url;
       extractResultMeta.textContent = `${res.filename} • ${formatTime(res.duration || 0)} • ${formatFileSize(res.blob.size)}`;
-      extractResultCard.classList.remove('hidden');
+      refreshExtractStateUi();
+      revealResultOnSmallScreen(extractResultCard);
       showToast('Audio extracted offline cleanly.', 'info');
     } catch (err) {
       showToast(err?.message || 'Failed to extract audio.', 'error');
@@ -780,6 +1064,7 @@ export function initAiWorkspace({
           state.transcriptText = partial.text || '';
           trTextArea.value = state.transcriptText;
           renderTranscriptChunks(state.transcriptChunks);
+          trPanel?.classList.add('has-result');
           trResultCard.classList.remove('hidden');
         }
       );
@@ -787,10 +1072,13 @@ export function initAiWorkspace({
       state.rawTranscriptText = res.text || '';
       state.transcriptText = res.text || '';
       state.transcriptChunks = res.chunks || [];
+      state.trRunFileKey = getFileKey(sourceFile);
+      state.trRunSig = getTrSig();
       trTextArea.value = state.transcriptText;
       renderTranscriptChunks(state.transcriptChunks);
       refreshTranscriptEditUi();
-      trResultCard.classList.remove('hidden');
+      refreshTrStateUi();
+      revealResultOnSmallScreen(trResultCard);
       showToast(
         state.transcriptText
           ? `Transcript extracted (${formatTime(duration || res.duration || 0)}).`
@@ -893,6 +1181,7 @@ export function initAiWorkspace({
     state.ttsCues = [];
     if (ttsTimedCheck) ttsTimedCheck.checked = false;
     refreshTimedTtsUi();
+    refreshTtsStateUi();
     switchTab('tts');
     showToast('Sent transcript text to AI Voice Studio.', 'info');
   });
@@ -911,6 +1200,7 @@ export function initAiWorkspace({
     }));
     if (ttsTimedCheck) ttsTimedCheck.checked = true;
     refreshTimedTtsUi();
+    refreshTtsStateUi();
     switchTab('tts');
     showToast('Sent timestamped transcript (.SRT sync) to AI Voice Studio.', 'info');
   });
@@ -955,6 +1245,7 @@ export function initAiWorkspace({
     const formatted = formatTextIntoParagraphs(txt);
     const paraCount = formatted.split(/\n\s*\n/).filter(Boolean).length;
     ttsScriptInput.value = formatted;
+    refreshTtsStateUi();
     showToast(
       paraCount > 1 ? `Separated into ${paraCount} readable paragraphs.` : 'Text is already concise.',
       'info'
@@ -976,6 +1267,7 @@ export function initAiWorkspace({
           ttsScriptInput.value = cues.map((c) => c.text).join('\n');
           ttsTimedCheck.checked = true;
           refreshTimedTtsUi();
+          refreshTtsStateUi();
           showToast(`Loaded ${cues.length} subtitle cues from ${file.name}.`, 'info');
           return;
         }
@@ -983,6 +1275,7 @@ export function initAiWorkspace({
       state.ttsCues = [];
       ttsScriptInput.value = content;
       refreshTimedTtsUi();
+      refreshTtsStateUi();
       showToast(`Loaded text from ${file.name}.`, 'info');
     } catch {
       showToast(`Could not read ${file.name}.`, 'error');
@@ -1000,6 +1293,7 @@ export function initAiWorkspace({
       if (ttsTimedCheck) ttsTimedCheck.checked = false;
       refreshTimedTtsUi();
     }
+    refreshTtsStateUi();
   });
 
   ttsRunBtn?.addEventListener('click', async () => {
@@ -1059,10 +1353,12 @@ export function initAiWorkspace({
         duration: wav.duration,
         sampleRate: res.sampleRate,
       };
+      state.ttsRunSig = getTtsSig();
 
       ttsAudioPreview.src = url;
       ttsResultMeta.textContent = `${finalFilename} • ${formatTime(wav.duration || 0)} • ${res.sampleRate} Hz • ${formatFileSize(finalBlob.size)}`;
-      ttsResultCard.classList.remove('hidden');
+      refreshTtsStateUi();
+      revealResultOnSmallScreen(ttsResultCard);
       updateMergeVideoBtn();
       showToast('AI voice generated 100% offline.', 'info');
     } catch (err) {
@@ -1103,12 +1399,14 @@ export function initAiWorkspace({
               ttsScriptInput.value = cues.map((c) => c.text).join('\n');
               ttsTimedCheck.checked = true;
               refreshTimedTtsUi();
+              refreshTtsStateUi();
               return;
             }
           }
           state.ttsCues = [];
           ttsScriptInput.value = content;
           refreshTimedTtsUi();
+          refreshTtsStateUi();
         });
         return;
       }
