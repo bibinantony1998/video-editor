@@ -22,6 +22,7 @@ Thumbs.db
 # Vite / Build outputs
 dist/
 dist-ssr/
+release/
 *.local
 
 # Editor directories and files

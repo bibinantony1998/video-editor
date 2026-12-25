@@ -1,0 +1,66 @@
+appId: io.github.bibinantony1998.video-editor
+productName: Video Edit Pro
+copyright: Copyright © 2026 Video Edit Pro
+
+directories:
+  output: release
+  buildResources: build
+
+# Vite already bundles all runtime dependencies into dist/, so skip node_modules
+# to keep installers fast and avoid duplicating FFmpeg/ONNX WASM binaries.
+files:
+  - dist/**/*
+  - electron/**/*
+  - package.json
+  - '!node_modules/**/*'
+
+asar: true
+
+artifactName: Video-Edit-Pro-${version}-${os}-${arch}.${ext}
+
+mac:
+  identity: null
+  category: public.app-category.video
+  icon: build/icon.png
+  target:
+    - target: dmg
+      arch:
+        - arm64
+        - x64
+    - target: zip
+      arch:
+        - arm64
+        - x64
+
+dmg:
+  title: Video Edit Pro ${version}
+
+win:
+  signAndEditExecutable: false
+  icon: build/icon.png
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+
+linux:
+  category: AudioVideo
+  icon: build/icon.png
+  maintainer: Video Edit Pro <noreply@github.com>
+  synopsis: Offline multi-track video editor with FFmpeg WASM and local AI tools
+  target:
+    - target: AppImage
+      arch:
+        - x64
+    - target: deb
+      arch:
+        - x64
