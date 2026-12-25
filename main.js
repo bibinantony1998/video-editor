@@ -3412,4 +3412,37 @@ document.addEventListener('DOMContentLoaded', () => {
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
   }
+
+  // Desktop App Download section: hide inside Electron, highlight visitor OS, copy Homebrew cmd
+  (function initDesktopDownloadUi() {
+    const isElectron = location.protocol === 'app:' || /\bElectron\//i.test(navigator.userAgent || '');
+    if (isElectron) {
+      document.body.classList.add('is-electron-app');
+      return;
+    }
+
+    const ua = (navigator.userAgent || '').toLowerCase();
+    let detectedOs = null;
+    if (ua.includes('mac')) detectedOs = 'mac';
+    else if (ua.includes('win')) detectedOs = 'win';
+    else if (ua.includes('linux')) detectedOs = 'linux';
+
+    if (detectedOs) {
+      const card = document.querySelector(`.desktop-os-card[data-os="${detectedOs}"]`);
+      card?.classList.add('is-current-os');
+    }
+
+    const brewCopyBtn = document.getElementById('desktop-brew-copy-btn');
+    const brewCmdEl = document.getElementById('desktop-brew-cmd');
+    brewCopyBtn?.addEventListener('click', async () => {
+      const cmd = (brewCmdEl?.textContent || '').trim();
+      if (!cmd) return;
+      try {
+        await navigator.clipboard.writeText(cmd);
+        showToast('Homebrew command copied.', 'info', 2200);
+      } catch {
+        showToast('Could not copy automatically — please copy the command manually.', 'warning');
+      }
+    });
+  })();
 });

@@ -185,6 +185,16 @@ body:has(#result-workspace:not(.hidden)) .ticker-wrap {
   display: none;
 }
 
+body:has(#editor-workspace:not(.hidden)) .topbar-download-link,
+body:has(#studio-workspace:not(.hidden)) .topbar-download-link,
+body:has(#ai-workspace:not(.hidden)) .topbar-download-link,
+body:has(#result-workspace:not(.hidden)) .topbar-download-link,
+body.is-electron-app .topbar-download-link,
+body.is-electron-app .desktop-download-section,
+#app:has(#editor-workspace:not(.hidden)) .desktop-download-section,
+#app:has(#studio-workspace:not(.hidden)) .desktop-download-section,
+#app:has(#ai-workspace:not(.hidden)) .desktop-download-section,
+#app:has(#result-workspace:not(.hidden)) .desktop-download-section,
 #app:has(#editor-workspace:not(.hidden)) .seo-content,
 #app:has(#studio-workspace:not(.hidden)) .seo-content,
 #app:has(#ai-workspace:not(.hidden)) .seo-content,
@@ -3784,5 +3794,174 @@ body:has(#result-workspace:not(.hidden)) .ticker-wrap {
 @media (prefers-reduced-motion: reduce) {
   .ai-result-card {
     animation: none;
+  }
+}
+
+/* --------------------
+   DESKTOP APP DOWNLOAD SECTION
+-------------------- */
+.topbar-download-link {
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.desktop-download-section {
+  max-width: 1300px;
+  width: 100%;
+  margin: 0 auto 2.25rem;
+  padding: 0 2rem;
+}
+
+.desktop-download-card {
+  background: radial-gradient(circle at top right, rgba(6, 182, 212, 0.1), rgba(20, 20, 26, 0.9) 55%);
+  border: 1px solid rgba(6, 182, 212, 0.32);
+  border-radius: var(--radius-lg);
+  padding: 1.65rem 1.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.desktop-download-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.desktop-kicker {
+  display: inline-block;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #67e8f9;
+  margin-bottom: 0.35rem;
+}
+
+.desktop-download-head h2 {
+  font-size: 1.35rem;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+}
+
+.desktop-sub {
+  font-size: 0.86rem;
+  color: var(--text-secondary);
+  margin-top: 0.3rem;
+}
+
+.desktop-os-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.desktop-os-card {
+  background: rgba(10, 10, 16, 0.65);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius-md);
+  padding: 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.desktop-os-card.is-current-os {
+  border-color: rgba(16, 185, 129, 0.55);
+  background: linear-gradient(180deg, rgba(16, 185, 129, 0.09), rgba(10, 10, 16, 0.72));
+}
+
+.desktop-os-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 1rem;
+}
+
+.desktop-os-badge {
+  display: none;
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 0.14rem 0.48rem;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.2);
+  border: 1px solid rgba(16, 185, 129, 0.5);
+  color: #6ee7b7;
+}
+
+.desktop-os-card.is-current-os .desktop-os-badge {
+  display: inline-block;
+}
+
+.desktop-os-desc {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.desktop-os-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.desktop-os-actions .btn {
+  text-decoration: none;
+  flex: 1 1 auto;
+}
+
+.desktop-os-note {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  line-height: 1.45;
+  margin-top: auto;
+}
+
+.desktop-os-note code {
+  color: #cbd5e1;
+  background: rgba(255, 255, 255, 0.06);
+  padding: 0.08rem 0.3rem;
+  border-radius: 4px;
+  font-size: 0.68rem;
+  word-break: break-all;
+}
+
+.desktop-brew-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  background: rgba(0, 0, 0, 0.42);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius-sm);
+  padding: 0.6rem 0.85rem;
+}
+
+.desktop-brew-label {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.desktop-brew-bar code {
+  flex: 1;
+  min-width: 240px;
+  font-size: 0.78rem;
+  color: #a5f3fc;
+  word-break: break-all;
+}
+
+@media (max-width: 960px) {
+  .desktop-os-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .desktop-download-section {
+    padding: 0 1rem;
   }
 }

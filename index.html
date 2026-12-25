@@ -141,6 +141,7 @@
         <button id="studio-export-btn" class="btn primary-btn small-btn">Export Video</button>
       </div>
 
+      <a id="topbar-download-link" href="#desktop-download" class="btn secondary-btn small-btn topbar-download-link">↓ Desktop App</a>
       <button id="edit-again-btn" class="btn outline-btn small-btn hidden">Switch Mode / Home</button>
     </div>
   </header>
@@ -238,6 +239,66 @@
         </div>
       </div>
     </div>
+
+    <!-- Desktop App Download Section (hidden when running inside Electron or active workspace) -->
+    <section id="desktop-download" class="desktop-download-section" aria-label="Download Desktop App">
+      <div class="desktop-download-card">
+        <div class="desktop-download-head">
+          <div>
+            <span class="desktop-kicker">NATIVE DESKTOP APP • v1.0.0 • FREE &amp; UNSIGNED</span>
+            <h2>Download Video Edit Pro for Desktop</h2>
+            <p class="desktop-sub">Same offline editor for macOS, Windows, and Linux — persistent AI model cache across launches, no browser tab required.</p>
+          </div>
+          <a href="https://github.com/bibinantony1998/video-editor/releases/latest" target="_blank" rel="noopener noreferrer" class="btn outline-btn small-btn">All Releases ↗</a>
+        </div>
+
+        <div class="desktop-os-grid">
+          <div class="desktop-os-card" data-os="mac">
+            <div class="desktop-os-top">
+              <strong>macOS</strong>
+              <span class="desktop-os-badge">Recommended</span>
+            </div>
+            <p class="desktop-os-desc">Universal desktop builds (.dmg) for Apple Silicon and Intel Macs.</p>
+            <div class="desktop-os-actions">
+              <a href="https://github.com/bibinantony1998/video-editor/releases/download/v1.0.0/Video-Edit-Pro-1.0.0-mac-arm64.dmg" class="btn primary-btn small-btn">↓ Apple Silicon (.dmg)</a>
+              <a href="https://github.com/bibinantony1998/video-editor/releases/download/v1.0.0/Video-Edit-Pro-1.0.0-mac-x64.dmg" class="btn outline-btn small-btn">↓ Intel (.dmg)</a>
+            </div>
+            <p class="desktop-os-note">If Gatekeeper warns on first launch, run <code>xattr -cr "/Applications/Video Edit Pro.app"</code> or right-click → Open.</p>
+          </div>
+
+          <div class="desktop-os-card" data-os="win">
+            <div class="desktop-os-top">
+              <strong>Windows</strong>
+              <span class="desktop-os-badge">Recommended</span>
+            </div>
+            <p class="desktop-os-desc">64-bit Windows installer (.exe) with zero setup or cloud sign-in.</p>
+            <div class="desktop-os-actions">
+              <a href="https://github.com/bibinantony1998/video-editor/releases/download/v1.0.0/Video-Edit-Pro-1.0.0-win-x64.exe" class="btn primary-btn small-btn">↓ Windows x64 (.exe)</a>
+            </div>
+            <p class="desktop-os-note">On SmartScreen, click <strong>More info → Run anyway</strong>.</p>
+          </div>
+
+          <div class="desktop-os-card" data-os="linux">
+            <div class="desktop-os-top">
+              <strong>Linux</strong>
+              <span class="desktop-os-badge">Recommended</span>
+            </div>
+            <p class="desktop-os-desc">64-bit AppImage (any distro) and .deb package (Ubuntu / Debian).</p>
+            <div class="desktop-os-actions">
+              <a href="https://github.com/bibinantony1998/video-editor/releases/download/v1.0.0/Video-Edit-Pro-1.0.0-linux-x86_64.AppImage" class="btn primary-btn small-btn">↓ AppImage (x86_64)</a>
+              <a href="https://github.com/bibinantony1998/video-editor/releases/download/v1.0.0/Video-Edit-Pro-1.0.0-linux-amd64.deb" class="btn outline-btn small-btn">↓ Debian (.deb)</a>
+            </div>
+            <p class="desktop-os-note">AppImage: <code>chmod +x *.AppImage</code> • Debian: <code>sudo apt install ./Video-Edit-Pro-*.deb</code></p>
+          </div>
+        </div>
+
+        <div class="desktop-brew-bar">
+          <span class="desktop-brew-label">Homebrew (macOS tap):</span>
+          <code id="desktop-brew-cmd">brew tap bibinantony1998/tap &amp;&amp; brew install --cask video-edit-pro</code>
+          <button type="button" id="desktop-brew-copy-btn" class="tiny-btn accent-tiny-btn">Copy</button>
+        </div>
+      </div>
+    </section>
 
     <!-- SEO Content (visible on home screen) -->
     <section id="seo-content" class="seo-content">

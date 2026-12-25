@@ -14,8 +14,8 @@ cask "video-edit-pro" do
   arch arm: "arm64", intel: "x64"
 
   version "1.0.0"
-  sha256 arm:   "REPLACE_WITH_MAC_ARM64_DMG_SHA256",
-         intel: "REPLACE_WITH_MAC_X64_DMG_SHA256"
+  sha256 arm:   "65ee2b48a13364aa73a6082790a014de29be07b0315f24267c005e5bd097d532",
+         intel: "eb6f43cb12007e71754d0391b90e645bc9ab1897d511f978caf34c90d0f62bef"
 
   url "https://github.com/bibinantony1998/video-editor/releases/download/v#{version}/Video-Edit-Pro-#{version}-mac-#{arch}.dmg"
   name "Video Edit Pro"
