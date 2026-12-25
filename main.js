@@ -3432,17 +3432,22 @@ document.addEventListener('DOMContentLoaded', () => {
       card?.classList.add('is-current-os');
     }
 
-    const brewCopyBtn = document.getElementById('desktop-brew-copy-btn');
-    const brewCmdEl = document.getElementById('desktop-brew-cmd');
-    brewCopyBtn?.addEventListener('click', async () => {
-      const cmd = (brewCmdEl?.textContent || '').trim();
-      if (!cmd) return;
-      try {
-        await navigator.clipboard.writeText(cmd);
-        showToast('Homebrew command copied.', 'info', 2200);
-      } catch {
-        showToast('Could not copy automatically — please copy the command manually.', 'warning');
-      }
+    const copyBtns = document.querySelectorAll('.desktop-copy-btn[data-copy-target]');
+    copyBtns.forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const targetEl = document.getElementById(btn.dataset.copyTarget);
+        const cmd = (targetEl?.textContent || '').trim();
+        if (!cmd) return;
+        try {
+          await navigator.clipboard.writeText(cmd);
+          const prev = btn.textContent;
+          btn.textContent = 'Copied ✓';
+          setTimeout(() => { btn.textContent = prev; }, 1600);
+          showToast('Command copied to clipboard.', 'info', 2000);
+        } catch {
+          showToast('Could not copy automatically — please copy the command manually.', 'warning');
+        }
+      });
     });
   })();
 });
